@@ -122,3 +122,18 @@ test('시간 정리: 엑셀 날짜+시간 숫자에서 시간만', () => {
   assert.equal(C.normTime(46024), '');
   assert.equal(C.normTime('2026/12/04 14:22:10'), '14:22:10');
 });
+
+test('세목 글자 → 세목코드 (실버원 엑셀 옮기기)', () => {
+  assert.equal(C.semokFromText('급여(직접비)', 'out'), '501010101');
+  assert.equal(C.semokFromText('[501030301] 공공요금 및 각종 제세공과금', 'out'), '501030301');
+  assert.equal(C.semokFromText('사무비 > 인건비 > 급여 > 급여(간접비)', 'out'), '501010102');
+  assert.equal(C.semokFromText('장기요양급여수입(인건비비율 반영)', 'in'), '406010101');
+  assert.equal(C.semokFromText('없는세목', 'out'), '');
+});
+
+test('본인부담 글자 → 구분', () => {
+  assert.equal(C.copayTypeFromText('감경(9%)'), '감경(9%)');
+  assert.equal(C.copayTypeFromText('15%'), '일반(15%)');
+  assert.equal(C.copayTypeFromText('기초'), '기초(0%)');
+  assert.equal(C.copayTypeFromText('의료 7.5'), '의료(7.5%)');
+});

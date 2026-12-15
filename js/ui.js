@@ -6,7 +6,7 @@
   var C = root.Core, S = root.Store;
 
   var MENU = [
-    { title: '업체 정보', items: [['company/info', '업체 정보'], ['company/backup', '백업·복원']] },
+    { title: '업체 정보', items: [['company/info', '업체 정보'], ['company/import', '실버원 자료 가져오기'], ['company/backup', '백업·복원']] },
     { title: '직원 관리', items: [['employee/list', '직원 관리'], ['employee/sadeaList', '사대보험 신청이력'], ['employee/sadeaStat', '사대보험 가입현황'], ['employee/toejig', '퇴직금 신청이력'], ['employee/rPaper', '상태변화기록지']] },
     { title: '급여 관리', items: [['salary/hourly', '급여 관리'], ['salary/payroll', '급여 대장'], ['salary/ratio', '인건비 비율']] },
     { title: '급여 관리(월급)', items: [['salary/monthly', '급여 관리'], ['salary/smpayroll', '급여 대장'], ['salary/ratio', '인건비 비율']] },

@@ -241,6 +241,37 @@
     return { rows: rows, totals: totals };
   }
 
+
+  /**
+   * 세목 글자 → 세목코드. "501010101", "[501010101] 급여(직접비)", "급여(직접비)",
+   * "사무비 > 인건비 > 급여 > 급여(직접비)" 같은 모양을 모두 받는다.
+   */
+  function semokFromText(text, kind) {
+    var t = String(text == null ? '' : text).trim();
+    if (!t) return '';
+    var m = t.match(/[45]\d{8}/);
+    if (m && semokInfo(m[0]) && semokInfo(m[0]).name) return m[0];
+    var norm = function (x) { return String(x).replace(/\s|\[.*?\]|^\d+[.)]?/g, ''); };
+    var last = norm(t.split(/>|\/|::|→/).pop());
+    var list = semoks(kind);
+    var hit = list.filter(function (s) { return norm(s.name) === last; });
+    if (hit.length) return hit[0].code;
+    hit = list.filter(function (s) { return norm(t).indexOf(norm(s.name)) >= 0; })
+      .sort(function (a, b) { return b.name.length - a.name.length; });
+    return hit.length ? hit[0].code : '';
+  }
+  /** 본인부담 글자/숫자 → 본인부담금 구분 */
+  function copayTypeFromText(text) {
+    var t = String(text == null ? '' : text).replace(/\s/g, '');
+    if (!t) return '';
+    var exact = COPAY_TYPES.find(function (c) { return c[0] === t; });
+    if (exact) return exact[0];
+    var n = t.match(/(\d+(?:\.\d+)?)/); var rate = n ? Number(n[1]) : null;
+    var word = /기초/.test(t) ? '기초' : /의료급여/.test(t) ? '의료급여' : /의료/.test(t) ? '의료' : /감경/.test(t) ? '감경' : /일반/.test(t) ? '일반' : '';
+    var c = COPAY_TYPES.find(function (x) { return (!word || x[0].indexOf(word) === 0) && (rate == null || x[1] === rate); });
+    return c ? c[0] : '';
+  }
+
   /** 유사세목 자동 분류: 적요/입출금자에 키워드가 들어 있으면 그 세목 */
   function classify(text, kind, rules) {
     text = String(text || '');
@@ -335,7 +366,7 @@
     semokInfo: semokInfo, semoks: semoks,
     calcSalary: calcSalary, calcSeverance: calcSeverance, calcCopay: calcCopay,
     cashbook: cashbook, sumBySemok: sumBySemok, monthlyBySemok: monthlyBySemok, settlement: settlement,
-    classify: classify, toCSV: toCSV, tableToObjects: tableToObjects, pick: pick, normDate: normDate, normTime: normTime,
+    classify: classify, semokFromText: semokFromText, copayTypeFromText: copayTypeFromText, toCSV: toCSV, tableToObjects: tableToObjects, pick: pick, normDate: normDate, normTime: normTime,
     ageFromRrn: ageFromRrn, maskRrn: maskRrn,
     floor10: floor10, num: num, won: won, pad: pad, sortTx: sortTx
   };
