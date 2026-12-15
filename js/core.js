@@ -1,144 +1,176 @@
 /*
- * 돌봄장부 - 계산 핵심 모듈
- * 화면과 상관없는 순수 계산 함수만 모아 둡니다. (Node 테스트에서도 사용)
+ * 계산 핵심 모듈 (화면과 무관한 순수 함수. Node 테스트에서도 사용)
  */
 (function (root) {
   'use strict';
 
   // ---------------------------------------------------------------
-  // 기본 계정과목 (장기요양기관 재무·회계 규칙 별표 1·2를 바탕으로 정리)
-  // 실제 운영 전 최신 규칙 별표와 대조하고, [설정 > 계정과목]에서 고칠 수 있습니다.
+  // 계정과목 (장기요양기관 재무·회계 규칙 별표 기준, 관/항/목/세목 코드)
+  // 세목코드 9자리: [4=세입,5=세출][관2][항2][목2][세목2]
   // ---------------------------------------------------------------
-  var DEFAULT_ACCOUNTS = [
-    // 세입 (수입)
-    ['in', '급여수입', '장기요양급여수입', '공단부담금 수입'],
-    ['in', '급여수입', '장기요양급여수입', '본인부담금 수입'],
-    ['in', '급여수입', '비급여수입', '식재료비'],
-    ['in', '급여수입', '비급여수입', '상급침실 이용료'],
-    ['in', '급여수입', '비급여수입', '이·미용비'],
-    ['in', '급여수입', '비급여수입', '기타 비급여수입'],
-    ['in', '보조금수입', '보조금수입', '국고보조금'],
-    ['in', '보조금수입', '보조금수입', '시·도 보조금'],
-    ['in', '보조금수입', '보조금수입', '시·군·구 보조금'],
-    ['in', '보조금수입', '보조금수입', '기타 보조금'],
-    ['in', '후원금수입', '후원금수입', '지정후원금'],
-    ['in', '후원금수입', '후원금수입', '비지정후원금'],
-    ['in', '차입금', '차입금', '금융기관 차입금'],
-    ['in', '차입금', '차입금', '기타 차입금'],
-    ['in', '전입금', '전입금', '법인 전입금'],
-    ['in', '전입금', '전입금', '기타 전입금'],
-    ['in', '이월금', '이월금', '전년도 이월금'],
-    ['in', '잡수입', '잡수입', '예금이자 수입'],
-    ['in', '잡수입', '잡수입', '불용품 매각대'],
-    ['in', '잡수입', '잡수입', '기타 잡수입'],
-    // 세출 (지출)
-    ['out', '사무비', '인건비', '급여'],
-    ['out', '사무비', '인건비', '제수당'],
-    ['out', '사무비', '인건비', '일용잡급'],
-    ['out', '사무비', '인건비', '퇴직금 및 퇴직적립금'],
-    ['out', '사무비', '인건비', '사회보험부담비용'],
-    ['out', '사무비', '인건비', '기타 후생경비'],
-    ['out', '사무비', '업무추진비', '기관운영비'],
-    ['out', '사무비', '업무추진비', '직책보조비'],
-    ['out', '사무비', '업무추진비', '회의비'],
-    ['out', '사무비', '운영비', '여비'],
-    ['out', '사무비', '운영비', '수용비 및 수수료'],
-    ['out', '사무비', '운영비', '공공요금'],
-    ['out', '사무비', '운영비', '제세공과금'],
-    ['out', '사무비', '운영비', '차량비'],
-    ['out', '사무비', '운영비', '임차료'],
-    ['out', '사무비', '운영비', '기타 운영비'],
-    ['out', '재산조성비', '시설비', '시설비'],
-    ['out', '재산조성비', '시설비', '자산취득비'],
-    ['out', '재산조성비', '시설비', '시설장비 유지비'],
-    ['out', '사업비', '사업운영비', '급식비'],
-    ['out', '사업비', '사업운영비', '연료비'],
-    ['out', '사업비', '사업운영비', '프로그램 사업비'],
-    ['out', '사업비', '사업운영비', '기타 사업비'],
-    ['out', '과년도지출', '과년도지출', '과년도지출'],
-    ['out', '상환금', '부채상환금', '원금 상환금'],
-    ['out', '상환금', '부채상환금', '이자 지급금'],
-    ['out', '반환금', '반환금', '보조금 반환금'],
-    ['out', '반환금', '반환금', '공단 환수금'],
-    ['out', '잡지출', '잡지출', '잡지출'],
-    ['out', '예비비', '예비비', '예비비']
+  var GWAN = {
+    in: { 1: '입소(이용)자부담금수입', 2: '사업수입', 3: '과년도수입', 4: '보조금수입', 5: '후원금수입', 6: '요양급여수입', 7: '차입금', 8: '전입금', 9: '이월금', 10: '잡수입', 11: '적립금 및 준비금(특별회계)', 12: '자금이체(수입)' },
+    out: { 1: '사무비', 2: '재산조성비', 3: '사업비', 4: '전출금', 5: '과년도지출', 6: '상환금', 7: '잡지출', 8: '예비비 및 기타', 9: '적립금 및 준비금', 10: '적립금 및 준비금지출(특별회계)', 11: '자금이체(지출)' }
+  };
+  var HANG = {
+    in: { 11: '입소(이용)비용수입', 21: '사업수입', 31: '과년도수입', 41: '보조금수입', 51: '후원금수입', 61: '요양급여수입', 71: '차입금', 81: '전입금', 91: '이월금', 101: '잡수입', 111: '운영충당 적립금 및 환경개선준비금', 121: '자금이체(수입)' },
+    out: { 11: '인건비', 12: '업무추진비', 13: '운영비', 21: '시설비', 31: '운영비', 33: '사업비', 34: '복지용구취득비', 41: '전출금', 51: '과년도지출', 61: '부채상환금', 71: '잡지출', 81: '예비비 및 기타', 91: '운영충당 적립금 및 환경개선준비금', 101: '운영충당 적립금지출 및 환경개선준비금지출', 111: '자금이체(지출)' }
+  };
+  var MOK = {
+    in: { 111: '입소(이용)비용수입', 112: '본인부담금수입', 113: '식재료비수입', 114: '상급침실이용료', 115: '이미용비', 116: '기타비급여수입', 211: '사업수입', 311: '과년도수입', 411: '국고보조금', 412: '시도보조금', 413: '시군구보조금', 414: '기타보조금', 511: '지정후원금', 512: '비지정후원금', 611: '장기요양급여수입', 612: '가산금수입', 711: '금융기관차입금', 712: '기타차입금', 811: '법인전입금', 812: '법인전입금(후원금)', 813: '기타전입금', 814: '기타전입금(후원금)', 911: '전년도이월금', 912: '전년도이월금(후원금)', 913: '전년도이월금(식재료비)', 914: '이월사업비', 915: '전월이월금', 1011: '불용품매각대', 1012: '기타예금이자수입', 1013: '직원식재료수입', 1014: '기타잡수입', 1111: '운영충당적립금', 1112: '시설환경개선준비금', 1211: '자금이체(수입)' },
+    out: { 111: '급여', 112: '각종수당', 113: '일용잡급', 115: '퇴직금 및 퇴직적립금', 116: '사회보험부담금', 117: '기타후생경비', 121: '기관운영비', 122: '직책보조비', 123: '회의비', 131: '여비', 132: '수용비 및 수수료', 133: '공공요금 및 각종 제세공과금', 134: '제세공과금', 135: '차량비', 136: '임차료', 137: '기타운영비', 211: '시설비', 212: '자산취득비', 213: '시설장비유지비', 311: '생계비', 312: '수용기관경비', 313: '피복비', 314: '의료비', 315: '장의비', 316: '직업재활비', 317: '자활사업비', 318: '특별급식비', 319: '연료비', 331: '프로그램 사업비', 341: '대여용구취득비', 342: '판매용구취득비', 411: '법인회계전출금', 412: '기타전출금', 511: '과년도지출', 611: '원금상환금', 612: '이자지불금', 711: '잡지출', 811: '예비비', 812: '반환금', 911: '운영충당적립금', 912: '시설환경 개선준비금', 1011: '운영충당적립금 지출', 1012: '시설환경개선 준비금 지출', 1111: '자금이체(지출)' }
+  };
+  var SEMOK_LIST = [
+    '401010101:입소(이용)비용수입', '401010201:본인부담금수입', '401010301:식재료비수입', '401010401:상급침실이용료', '401010501:이미용비', '401010601:기타비급여수입',
+    '402010101:사업수입', '403010101:과년도수입', '404010101:국고보조금', '404010201:시도보조금', '404010301:시군구보조금', '404010401:기타보조금',
+    '405010101:지정후원금', '405010201:비지정후원금',
+    '406010101:장기요양급여수입(인건비비율 반영)', '406010102:장기요양급여수입(인건비비율 미반영)', '406010201:가산금수입(인건비비율 반영)', '406010202:가산금수입(인건비비율 미반영)',
+    '407010101:금융기관차입금', '407010201:기타차입금', '408010101:법인전입금', '408010201:법인전입금(후원금)', '408010301:기타전입금', '408010401:기타전입금(후원금)',
+    '409010101:전년도이월금', '409010201:전년도이월금(후원금)', '409010301:전년도이월금(식재료비)', '409010401:이월사업비', '409010501:전월이월금',
+    '410010101:불용품매각대', '410010201:기타예금이자수입', '410010301:직원식재료수입', '410010401:기타잡수입', '411010101:운영충당적립금', '411010201:시설환경개선준비금', '412000001:자금이체(수입)',
+    '501010101:급여(직접비)', '501010102:급여(간접비)', '501010201:각종수당(직접비)', '501010202:각종수당(간접비)', '501010301:일용잡급(직접비)', '501010302:일용잡급(간접비)',
+    '501010501:퇴직금 및 퇴직적립금(직접비)', '501010502:퇴직금 및 퇴직적립금(간접비)', '501010601:사회보험부담금(직접비)', '501010602:사회보험부담금(간접비)', '501010701:기타후생경비',
+    '501020101:기관운영비', '501020201:직책보조비', '501020301:회의비', '501030101:여비', '501030201:수용비 및 수수료', '501030301:공공요금 및 각종 제세공과금', '501030401:제세공과금', '501030501:차량비', '501030601:임차료', '501030701:기타운영비',
+    '502010101:시설비', '502010201:자산취득비', '502010301:시설장비유지비',
+    '503010101:생계비', '503010201:수용기관경비', '503010301:피복비', '503010401:의료비', '503010501:장의비', '503010601:직업재활비', '503010701:자활사업비', '503010801:특별급식비', '503010901:연료비',
+    '503030101:프로그램 사업비', '503040101:대여용구취득비', '503040201:판매용구취득비', '504010101:법인회계전출금', '504010201:기타전출금', '505010101:과년도지출', '506010101:원금상환금', '506010201:이자지불금',
+    '507010101:잡지출', '508010101:예비비', '508010201:반환금', '509010101:운영충당적립금', '509010201:시설환경 개선준비금', '510010101:운영충당적립금 지출', '510010201:시설환경개선 준비금 지출', '511000001:자금이체(지출)'
   ];
 
-  function defaultAccounts() {
-    var inNo = 0, outNo = 0;
-    return DEFAULT_ACCOUNTS.map(function (a) {
-      var code = a[0] === 'in' ? 'I' + pad(++inNo, 3) : 'O' + pad(++outNo, 3);
-      return { id: code, kind: a[0], gwan: a[1], hang: a[2], mok: a[3], active: true };
-    });
-  }
-
-  // 2026년 기준 요율 (근로자 부담분, %). [설정]에서 바꿀 수 있습니다.
-  var DEFAULT_RATES = {
-    pension: 4.75,          // 국민연금 (총 9.5%의 절반)
-    pensionMinBase: 400000, // 국민연금 기준소득월액 하한
-    pensionMaxBase: 6370000,// 국민연금 기준소득월액 상한
-    health: 3.595,          // 건강보험 (총 7.19%의 절반)
-    ltcRatio: 13.14,        // 장기요양보험료 = 건강보험료 × 13.14%
-    employment: 0.9,        // 고용보험 실업급여 (근로자)
-    employerEmploymentExtra: 0.25, // 고용안정·직업능력개발 (사업주만, 150인 미만)
-    industrial: 0.7,        // 산재보험 (사업주만, 업종별로 확인 필요)
-    localTaxRatio: 10       // 지방소득세 = 소득세 × 10%
-  };
-
-  function pad(n, w) { n = String(n); while (n.length < w) n = '0' + n; return n; }
-
-  // 10원 미만 버림
-  function floor10(x) { return Math.floor((Number(x) || 0) / 10) * 10; }
-
-  function num(x) { var n = Number(String(x == null ? '' : x).replace(/,/g, '')); return isFinite(n) ? n : 0; }
-
-  /**
-   * 직원 1명의 한 달 급여 계산
-   * input: { base, taxableAllowance, overtime, nonTaxable, incomeTax, otherDeduction, insured:{pension,health,employment} }
-   */
-  function calcPay(input, rates) {
-    rates = rates || DEFAULT_RATES;
-    var base = num(input.base);
-    var taxAllow = num(input.taxableAllowance);
-    var overtime = num(input.overtime);
-    var nonTax = num(input.nonTaxable);
-    var insured = input.insured || { pension: true, health: true, employment: true };
-
-    var taxable = base + taxAllow + overtime;         // 보험료·세금 기준 (비과세 제외)
-    var gross = taxable + nonTax;                      // 총 지급액
-
-    var pBase = Math.min(Math.max(taxable, rates.pensionMinBase), rates.pensionMaxBase);
-    var pension = insured.pension && taxable > 0 ? floor10(pBase * rates.pension / 100) : 0;
-    var health = insured.health && taxable > 0 ? floor10(taxable * rates.health / 100) : 0;
-    var ltc = insured.health && taxable > 0 ? floor10(health * rates.ltcRatio / 100) : 0;
-    var employment = insured.employment && taxable > 0 ? floor10(taxable * rates.employment / 100) : 0;
-    var incomeTax = floor10(num(input.incomeTax));
-    var localTax = floor10(incomeTax * rates.localTaxRatio / 100);
-    var other = num(input.otherDeduction);
-
-    var deductions = pension + health + ltc + employment + incomeTax + localTax + other;
-
-    // 사업주 부담분
-    var erEmployment = insured.employment && taxable > 0
-      ? floor10(taxable * (rates.employment + rates.employerEmploymentExtra) / 100) : 0;
-    var erIndustrial = taxable > 0 ? floor10(taxable * rates.industrial / 100) : 0;
-    var employer = pension + health + ltc + erEmployment + erIndustrial;
-
+  function semokInfo(code) {
+    code = String(code || '');
+    if (code.length !== 9) return null;
+    var kind = code[0] === '4' ? 'in' : 'out';
+    var g = Number(code.slice(1, 3)), h = Number(code.slice(3, 5)), m = Number(code.slice(5, 7));
+    var hangCode = String(g) + String(h), mokCode = String(g) + String(h) + String(m);
+    if (code === '412000001' || code === '511000001') { hangCode = String(g) + '1'; mokCode = String(g) + '11'; }
+    var nm = '';
+    for (var i = 0; i < SEMOK_LIST.length; i++) if (SEMOK_LIST[i].slice(0, 9) === code) { nm = SEMOK_LIST[i].slice(10); break; }
     return {
-      base: base, taxableAllowance: taxAllow, overtime: overtime, nonTaxable: nonTax,
-      taxable: taxable, gross: gross,
-      pension: pension, health: health, ltc: ltc, employment: employment,
-      incomeTax: incomeTax, localTax: localTax, otherDeduction: other,
-      deductions: deductions, net: gross - deductions,
-      employerShare: employer,
-      employerDetail: { pension: pension, health: health, ltc: ltc, employment: erEmployment, industrial: erIndustrial }
+      code: code, kind: kind, name: nm,
+      gwan: g, gwanName: GWAN[kind][g] || '',
+      hang: hangCode, hangName: HANG[kind][hangCode] || '',
+      mok: mokCode, mokName: MOK[kind][mokCode] || ''
     };
   }
-
-  /** 본인부담금 = 급여비용 × 본인부담률(%) , 10원 미만 버림 */
-  function calcCopay(totalCost, ratePercent) {
-    return floor10(num(totalCost) * num(ratePercent) / 100);
+  function semoks(kind) {
+    return SEMOK_LIST.filter(function (s) { return !kind || (kind === 'in' ? s[0] === '4' : s[0] === '5'); })
+      .map(function (s) { return semokInfo(s.slice(0, 9)); });
   }
+
+  var SERVICES = ['방문요양', '방문목욕', '방문간호', '주야간보호', '공동생활', '요양원', '복지용구', '단기보호'];
+  var FUNDS = ['보조금', '자부담', '후원금', '수익사업'];
+  var POSITIONS = ['시설장(관리책임자)', '사무국장', '사회복지사', '요양보호사 1급', '요양보호사 2급', '간호사', '간호조무사', '물리치료사', '작업치료사', '치과위생사', '사무원', '영양사', '조리원', '위생원', '관리인', '보조원 운전사', '의사', '치과의사', '한의사', '대표자', '기타'];
+  var COPAY_TYPES = [['기초(0%)', 0], ['감경(6%)', 6], ['감경(7.5%)', 7.5], ['감경(9%)', 9], ['의료(6%)', 6], ['의료(7.5%)', 7.5], ['의료(9%)', 9], ['의료급여(10%)', 10], ['일반(15%)', 15], ['일반(20%)', 20]];
+  var GRADES = ['1등급', '2등급', '3등급', '4등급', '5등급', '인지지원등급'];
+  var BANKS = ['산업', '기업', '국민', '외환', '수협', '농협', '우리', 'SC', '한국씨티', '대구', '부산', '광주', '제주', '전북', '경남', '새마을금고', '신협', '상호저축', 'HSBC', '도이치', '산림조합중앙회', '우체국', '하나', '신한', '카카오뱅크', '토스뱅크', '케이뱅크'];
+
+  // 4대보험 등 요율 (근로자 부담분 %, 2026년 기준) - [업체 정보]에서 변경
+  var DEFAULT_RATES = {
+    pension: 4.75, pensionMinBase: 400000, pensionMaxBase: 6370000,
+    health: 3.595, ltcRatio: 13.14, employment: 0.9, employerEmploymentExtra: 0.25,
+    industrial: 0.75, localTaxRatio: 10
+  };
+
+  function pad(n, w) { n = String(n); while (n.length < (w || 2)) n = '0' + n; return n; }
+  function floor10(x) { return Math.floor((Number(x) || 0) / 10) * 10; }
+  function num(x) { var n = Number(String(x == null ? '' : x).replace(/[,\s원]/g, '')); return isFinite(n) ? n : 0; }
+  function won(n) {
+    n = Math.round(num(n));
+    var s = String(Math.abs(n)).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+    return (n < 0 ? '-' : '') + s;
+  }
+
+  // ---------------------------------------------------------------
+  // 급여 계산 (시급제 / 월급제 공통)
+  // emp.pay: 설정, work: 그 달 근무(시간), manual: 그 달 직접 입력 금액
+  // ---------------------------------------------------------------
+  function calcSalary(pay, work, manual, rates, opts) {
+    pay = pay || {}; work = work || {}; manual = manual || {}; rates = rates || DEFAULT_RATES; opts = opts || {};
+    var r = {};
+    var base = num(pay.baseWage);                 // 기준 시급(시급제) 또는 기준 급여(월급제)
+    var hourly = pay.type === '월급' ? num(pay.ordinaryHourly) || Math.round(base / 209) : base;
+    var pct = function (k, d) { var v = pay[k]; return v === undefined || v === '' ? d : num(v); };
+
+    if (pay.type === '월급') {
+      if (num(manual.midDays) > 0 && num(manual.midDaily) > 0) r.basic = Math.round(num(manual.midDays) * num(manual.midDaily));
+      else r.basic = base;
+      r.weekly = 0; r.annual = 0;
+    } else {
+      // 시급제: 서비스별 시급 × 시간, 그 외 근무는 기준 시급 × 시간
+      var svc = 0;
+      [['care', 'careWage'], ['familyCare', 'familyCareWage'], ['bath', 'bathWage'], ['familyBath', 'familyBathWage'], ['nurse', 'nurseWage'], ['familyNurse', 'familyNurseWage']].forEach(function (p) {
+        var h = num(work[p[0]]); if (!h) return;
+        svc += Math.round(h * (num(pay[p[1]]) || base));
+      });
+      var otherHours = Math.max(0, num(work.total) - ['care', 'familyCare', 'bath', 'familyBath', 'nurse', 'familyNurse'].reduce(function (s, k) { return s + num(work[k]); }, 0));
+      r.basic = svc + Math.round(otherHours * base);
+      r.weekly = pay.allowanceMode === '포괄' ? 0 : Math.round(num(work.total) * num(pay.weeklyPerHour));
+      r.annual = pay.allowanceMode === '포괄' ? 0 : Math.round(num(work.total) * num(pay.annualPerHour));
+    }
+    r.overtime = Math.round(num(work.overtime) * hourly * pct('otPct', 50) / 100);
+    r.night = Math.round((num(work.night) + num(work.deepNight)) * hourly * pct('nightPct', 50) / 100);
+    r.holiday = Math.round((num(work.holiday) + num(work.publicHoliday)) * hourly * pct('holidayPct', 50) / 100);
+    r.extraAdd = Math.round(num(work.extra) * hourly * pct('extraPct', 0) / 100);
+
+    // 직접 입력 과세 수당
+    ['severe', 'nurseAdd', 'tenure', 'senior', 'position', 'special', 'etc1', 'etc2', 'misc'].forEach(function (k) { r[k] = num(manual[k] !== undefined ? manual[k] : pay[k]); });
+
+    // 비과세 (시간당 설정이면 시간 × 단가)
+    var nonTaxHourly = pay.nonTaxHourly;
+    var nt = function (k) { var v = num(manual[k] !== undefined ? manual[k] : pay[k]); return nonTaxHourly && pay.type !== '월급' ? Math.round(v * num(work.total)) : v; };
+    r.meal = nt('meal'); r.car = nt('car'); r.child = nt('child'); r.nightNonTax = 0; r.etcNonTax = num(manual.etcNonTax !== undefined ? manual.etcNonTax : pay.etcNonTax);
+    // 전환수당: 연장·야간·휴일 수당을 비과세(생산직 야간근로수당 비과세)로 옮김
+    if (pay.convertNight) { r.nightNonTax += r.night; r.night = 0; }
+    if (pay.convertOvertime) { r.nightNonTax += r.overtime; r.overtime = 0; }
+    if (pay.convertHoliday) { r.nightNonTax += r.holiday; r.holiday = 0; }
+
+    r.taxable = r.basic + r.weekly + r.annual + r.overtime + r.night + r.holiday + r.extraAdd +
+      r.severe + r.nurseAdd + r.tenure + r.senior + r.position + r.special + r.etc1 + r.etc2 + r.misc;
+    r.nonTaxable = r.meal + r.car + r.child + r.nightNonTax + r.etcNonTax;
+    r.gross = r.taxable + r.nonTaxable;
+
+    // 공제
+    var ins = pay.ins || {};
+    var pensionBase = num(pay.pensionBase) || r.taxable;
+    pensionBase = Math.min(Math.max(pensionBase, rates.pensionMinBase), rates.pensionMaxBase);
+    var age = num(opts.age);
+    r.pension = ins.pension && r.taxable > 0 && !(age >= 60) ? floor10(pensionBase * rates.pension / 100 * (1 - num(ins.pensionDurunuri) / 100)) : 0;
+    r.health = ins.health && r.taxable > 0 ? floor10(r.taxable * rates.health / 100 * (1 - num(ins.healthReduce) / 100)) : 0;
+    r.ltc = r.health ? floor10(r.health * rates.ltcRatio / 100) : 0;
+    var empOk = ins.employment && r.taxable > 0 && !ins.over65;
+    r.employment = empOk ? floor10(r.taxable * rates.employment / 100 * (1 - num(ins.employmentDurunuri) / 100)) : 0;
+    r.incomeTax = floor10(num(manual.incomeTax !== undefined ? manual.incomeTax : pay.incomeTax));
+    r.localTax = floor10(r.incomeTax * rates.localTaxRatio / 100);
+    r.copayDeduct = pay.copayDeduct ? num(manual.copayDeduct) : 0;
+    r.mealDeduct = num(manual.mealDeduct);
+    r.dedTenure = num(manual.dedTenure);
+    r.dedSenior = num(manual.dedSenior);
+    r.dedEtc = num(manual.dedEtc);
+    r.deductions = r.pension + r.health + r.ltc + r.employment + r.incomeTax + r.localTax + r.copayDeduct + r.mealDeduct + r.dedTenure + r.dedSenior + r.dedEtc;
+    r.net = r.gross - r.deductions;
+
+    // 사업주 부담분, 퇴직적립금
+    r.erPension = r.pension; r.erHealth = r.health; r.erLtc = r.ltc;
+    r.erEmployment = empOk || (ins.employment && ins.over65) ? floor10(r.taxable * ((ins.over65 ? 0 : rates.employment) + rates.employerEmploymentExtra) / 100) : 0;
+    r.erIndustrial = ins.industrial !== false && r.taxable > 0 ? floor10(r.taxable * rates.industrial / 100) : 0;
+    r.employerShare = r.erPension + r.erHealth + r.erLtc + r.erEmployment + r.erIndustrial;
+    r.retireReserve = pay.severance === false ? 0 : Math.round(r.gross / 12);
+    return r;
+  }
+
+  /** 퇴직금 = 1일 평균임금 × 30 × 재직일수 / 365 (평균임금: 직전 3개월 임금 / 그 기간 일수) */
+  function calcSeverance(startDate, endDate, last3Wages, last3Days, excludeMonths) {
+    var s = new Date(startDate), e = new Date(endDate);
+    if (isNaN(s) || isNaN(e) || e <= s) return { days: 0, avgDaily: 0, amount: 0 };
+    var days = Math.round((e - s) / 86400000) + 1 - Math.round(num(excludeMonths) * 30.4);
+    var wages = (last3Wages || []).reduce(function (a, b) { return a + num(b); }, 0);
+    var d3 = num(last3Days) || 92;
+    var avg = wages / d3;
+    return { days: days, avgDaily: Math.round(avg), amount: days >= 365 ? Math.floor(avg * 30 * days / 365) : 0 };
+  }
+
+  function calcCopay(totalCost, ratePercent) { return floor10(num(totalCost) * num(ratePercent) / 100); }
 
   function sortTx(list) {
     return list.slice().sort(function (a, b) {
@@ -147,14 +179,9 @@
     });
   }
 
-  /**
-   * 현금출납부: 기간 내 거래를 날짜순으로 정렬하고 잔액을 이어서 계산
-   * opening: 기간 시작 전 잔액
-   */
+  /** 현금출납부 */
   function cashbook(transactions, opening, from, to) {
-    var bal = num(opening);
-    var sorted = sortTx(transactions);
-    var before = 0, rows = [], inSum = 0, outSum = 0;
+    var bal = num(opening), sorted = sortTx(transactions), rows = [], inSum = 0, outSum = 0;
     sorted.forEach(function (t) {
       var amt = num(t.amount);
       if (from && t.date < from) { bal += t.kind === 'in' ? amt : -amt; return; }
@@ -162,105 +189,156 @@
       if (t.kind === 'in') { bal += amt; inSum += amt; } else { bal -= amt; outSum += amt; }
       rows.push({ tx: t, income: t.kind === 'in' ? amt : 0, expense: t.kind === 'out' ? amt : 0, balance: bal });
     });
-    var startBal = bal - inSum + outSum;
-    return { opening: startBal, rows: rows, income: inSum, expense: outSum, closing: bal };
+    return { opening: bal - inSum + outSum, rows: rows, income: inSum, expense: outSum, closing: bal };
   }
 
-  /** 과목별 합계 { accountId: 합계 } */
-  function sumByAccount(transactions, from, to) {
+  /** 세목별 합계 { 세목코드: 합계 } */
+  function sumBySemok(transactions, from, to) {
     var out = {};
     transactions.forEach(function (t) {
       if (from && t.date < from) return;
       if (to && t.date > to) return;
-      out[t.accountId] = (out[t.accountId] || 0) + num(t.amount);
+      var k = t.semok || (t.kind === 'in' ? '0in' : '0out');
+      out[k] = (out[k] || 0) + num(t.amount);
     });
     return out;
   }
 
-  /** 월별 합계 [{month:'2027-01', income, expense}] (1~12월) */
-  function monthly(transactions, year) {
-    var res = [];
-    for (var m = 1; m <= 12; m++) res.push({ month: year + '-' + pad(m, 2), income: 0, expense: 0 });
+  /** 월별 × 세목 합계 (연별시산표) */
+  function monthlyBySemok(transactions, year) {
+    var out = {};
     transactions.forEach(function (t) {
       if (!t.date || t.date.slice(0, 4) !== String(year)) return;
-      var i = Number(t.date.slice(5, 7)) - 1;
-      if (i < 0 || i > 11) return;
-      if (t.kind === 'in') res[i].income += num(t.amount); else res[i].expense += num(t.amount);
+      var k = t.semok || (t.kind === 'in' ? '0in' : '0out');
+      if (!out[k]) out[k] = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+      out[k][Number(t.date.slice(5, 7)) - 1] += num(t.amount);
     });
-    return res;
+    return out;
   }
 
   /**
-   * 예산 대비 집행 (세입·세출 명세서 / 결산서용)
-   * accounts, budget {accountId: 금액}, actual {accountId: 금액}
-   * 관 > 항 > 목 순서의 행 목록을 돌려줍니다.
+   * 세입·세출 결산서: 관 > 항 > 목 순 행 목록
+   * budget: { 목코드: 금액 }, actual: { 세목코드: 금액 }
    */
-  function budgetReport(accounts, kind, budget, actual) {
-    budget = budget || {}; actual = actual || {};
-    var rows = [], totals = { budget: 0, actual: 0 };
-    var gwanMap = {}, order = [];
-    accounts.filter(function (a) { return a.kind === kind; }).forEach(function (a) {
-      if (!gwanMap[a.gwan]) { gwanMap[a.gwan] = {}; order.push(a.gwan); }
-      if (!gwanMap[a.gwan][a.hang]) gwanMap[a.gwan][a.hang] = [];
-      gwanMap[a.gwan][a.hang].push(a);
+  function settlement(kind, budgetByMok, actualBySemok) {
+    budgetByMok = budgetByMok || {}; actualBySemok = actualBySemok || {};
+    var mokActual = {};
+    Object.keys(actualBySemok).forEach(function (c) {
+      var i = semokInfo(c); if (!i || i.kind !== kind) return;
+      mokActual[i.mok] = (mokActual[i.mok] || 0) + num(actualBySemok[c]);
     });
-    order.forEach(function (g) {
-      var gRow = { level: 'gwan', name: g, budget: 0, actual: 0 };
-      rows.push(gRow);
-      Object.keys(gwanMap[g]).forEach(function (h) {
-        var hRow = { level: 'hang', name: h, budget: 0, actual: 0 };
-        rows.push(hRow);
-        gwanMap[g][h].forEach(function (a) {
-          var b = num(budget[a.id]), x = num(actual[a.id]);
-          rows.push({ level: 'mok', name: a.mok, accountId: a.id, budget: b, actual: x });
-          hRow.budget += b; hRow.actual += x; gRow.budget += b; gRow.actual += x;
-          totals.budget += b; totals.actual += x;
-        });
-      });
+    var rows = [], seen = {}, totals = { budget: 0, actual: 0 }, gRow = null, hRow = null;
+    semoks(kind).forEach(function (s) {
+      if (seen[s.mok]) return; seen[s.mok] = 1;
+      if (!gRow || gRow.code !== s.gwan) { gRow = { level: 'gwan', code: s.gwan, name: s.gwanName, budget: 0, actual: 0 }; rows.push(gRow); hRow = null; }
+      if (!hRow || hRow.code !== s.hang) { hRow = { level: 'hang', code: s.hang, name: s.hangName, budget: 0, actual: 0 }; rows.push(hRow); }
+      var b = num(budgetByMok[s.mok]), a = num(mokActual[s.mok]);
+      rows.push({ level: 'mok', code: s.mok, name: s.mokName, budget: b, actual: a });
+      gRow.budget += b; gRow.actual += a; hRow.budget += b; hRow.actual += a; totals.budget += b; totals.actual += a;
     });
-    rows.forEach(function (r) {
-      r.diff = r.budget - r.actual;
-      r.rate = r.budget ? Math.round(r.actual / r.budget * 1000) / 10 : null;
-    });
+    rows.forEach(function (r) { r.diff = r.budget - r.actual; r.rate = r.budget ? Math.round(r.actual / r.budget * 1000) / 10 : null; });
     totals.diff = totals.budget - totals.actual;
     return { rows: rows, totals: totals };
   }
 
-  /** 숫자 → "1,234,567" */
-  function won(n) {
-    n = Math.round(num(n));
-    var s = String(Math.abs(n)).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
-    return (n < 0 ? '-' : '') + s;
+  /** 유사세목 자동 분류: 적요/입출금자에 키워드가 들어 있으면 그 세목 */
+  function classify(text, kind, rules) {
+    text = String(text || '');
+    for (var i = 0; i < (rules || []).length; i++) {
+      var r = rules[i];
+      if (r.kind !== kind) continue;
+      var kws = (r.keywords || []).filter(Boolean);
+      for (var j = 0; j < kws.length; j++) if (text.indexOf(kws[j]) >= 0) return r.semok;
+    }
+    return '';
   }
 
-  /** CSV 문자열 만들기 (엑셀에서 한글이 깨지지 않게 BOM 포함은 호출하는 쪽에서) */
+  /** CSV (수식 주입 방지 포함) */
   function toCSV(rows) {
     return rows.map(function (r) {
       return r.map(function (c) {
         var s = c == null ? '' : String(c);
-        if (/^[=+\-@\t\r]/.test(s) && !/^-?[\d,.]+$/.test(s)) s = "'" + s; // 수식 주입 방지
+        if (/^[=+\-@\t\r]/.test(s) && !/^-?[\d,.]+$/.test(s)) s = "'" + s;
         return /[",\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
       }).join(',');
     }).join('\r\n');
   }
 
-  var api = {
-    DEFAULT_RATES: DEFAULT_RATES,
-    defaultAccounts: defaultAccounts,
-    calcPay: calcPay,
-    calcCopay: calcCopay,
-    cashbook: cashbook,
-    sumByAccount: sumByAccount,
-    monthly: monthly,
-    budgetReport: budgetReport,
-    floor10: floor10,
-    num: num,
-    won: won,
-    pad: pad,
-    toCSV: toCSV,
-    sortTx: sortTx
-  };
+  /** 엑셀 표(2차원 배열)에서 머리글 행을 찾아 객체 배열로 바꿈 */
+  function tableToObjects(rows, mustHave) {
+    var hi = -1;
+    for (var i = 0; i < Math.min(rows.length, 30); i++) {
+      var line = (rows[i] || []).map(function (c) { return String(c == null ? '' : c).replace(/\s/g, ''); });
+      if (mustHave.every(function (m) { return line.some(function (c) { return m.split('|').some(function (x) { return c.indexOf(x) >= 0; }); }); })) { hi = i; break; }
+    }
+    if (hi < 0) return null;
+    var head = rows[hi].map(function (c) { return String(c == null ? '' : c).replace(/\s/g, ''); });
+    var out = [];
+    for (var k = hi + 1; k < rows.length; k++) {
+      var r = rows[k] || [];
+      if (!r.some(function (c) { return String(c == null ? '' : c).trim(); })) continue;
+      var o = {};
+      head.forEach(function (h, idx) { if (h) o[h] = r[idx]; });
+      out.push(o);
+    }
+    return { head: head, rows: out };
+  }
+  function pick(o, names) {
+    var keys = Object.keys(o);
+    for (var i = 0; i < names.length; i++) {
+      for (var j = 0; j < keys.length; j++) if (keys[j] === names[i]) return o[keys[j]];
+    }
+    for (i = 0; i < names.length; i++) {
+      for (j = 0; j < keys.length; j++) if (keys[j].indexOf(names[i]) >= 0) return o[keys[j]];
+    }
+    return undefined;
+  }
+  /** 날짜 문자열 정규화 → YYYY-MM-DD (엑셀 일련번호 포함) */
+  function normDate(v) {
+    if (v == null || v === '') return '';
+    if (typeof v === 'number' && v > 20000 && v < 80000) {
+      var d = new Date(Math.round((v - 25569) * 86400000));
+      return d.getUTCFullYear() + '-' + pad(d.getUTCMonth() + 1) + '-' + pad(d.getUTCDate());
+    }
+    var m = String(v).match(/(\d{4})[.\-\/년\s]*(\d{1,2})[.\-\/월\s]*(\d{1,2})/);
+    if (m) return m[1] + '-' + pad(m[2]) + '-' + pad(m[3]);
+    m = String(v).match(/^(\d{4})(\d{2})(\d{2})/);
+    return m ? m[1] + '-' + m[2] + '-' + m[3] : '';
+  }
+  function normTime(v) {
+    if (typeof v === 'number') { var fr = v % 1; if (!fr) return ''; var mins = Math.round(fr * 1440); return pad(Math.floor(mins / 60)) + ':' + pad(mins % 60); }
+    var m = String(v || '').match(/(\d{1,2}):(\d{2})(?::(\d{2}))?/);
+    if (m) return pad(m[1]) + ':' + m[2] + (m[3] ? ':' + m[3] : '');
+    m = String(v || '').match(/^(\d{2})(\d{2})(\d{2})?$/);
+    return m ? m[1] + ':' + m[2] + (m[3] ? ':' + m[3] : '') : '';
+  }
 
+  /** 주민번호 → 만 나이 */
+  function ageFromRrn(rrn, onDate) {
+    var m = String(rrn || '').replace(/\D/g, '');
+    if (m.length < 7) return null;
+    var g = m[6], cent = (g === '1' || g === '2' || g === '5' || g === '6') ? 1900 : (g === '9' || g === '0') ? 1800 : 2000;
+    var y = cent + Number(m.slice(0, 2)), mo = Number(m.slice(2, 4)), d = Number(m.slice(4, 6));
+    var t = onDate ? new Date(onDate) : new Date();
+    var age = t.getFullYear() - y;
+    if (t.getMonth() + 1 < mo || (t.getMonth() + 1 === mo && t.getDate() < d)) age--;
+    return age;
+  }
+  function maskRrn(rrn) {
+    var m = String(rrn || '').replace(/\D/g, '');
+    return m.length >= 7 ? m.slice(0, 6) + '-' + m[6] + '******' : (rrn || '');
+  }
+
+  var api = {
+    GWAN: GWAN, HANG: HANG, MOK: MOK, SERVICES: SERVICES, FUNDS: FUNDS, POSITIONS: POSITIONS, COPAY_TYPES: COPAY_TYPES, GRADES: GRADES, BANKS: BANKS,
+    DEFAULT_RATES: DEFAULT_RATES,
+    semokInfo: semokInfo, semoks: semoks,
+    calcSalary: calcSalary, calcSeverance: calcSeverance, calcCopay: calcCopay,
+    cashbook: cashbook, sumBySemok: sumBySemok, monthlyBySemok: monthlyBySemok, settlement: settlement,
+    classify: classify, toCSV: toCSV, tableToObjects: tableToObjects, pick: pick, normDate: normDate, normTime: normTime,
+    ageFromRrn: ageFromRrn, maskRrn: maskRrn,
+    floor10: floor10, num: num, won: won, pad: pad, sortTx: sortTx
+  };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.Core = api;
 })(this);

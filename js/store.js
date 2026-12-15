@@ -1,93 +1,78 @@
 /*
- * 돌봄장부 - 데이터 저장소
- * 모든 자료는 이 컴퓨터의 브라우저(localStorage)에 저장됩니다.
- * [설정 > 백업]에서 파일로 내려받아 보관하세요.
+ * 데이터 저장소 - 모든 자료는 이 컴퓨터의 브라우저(localStorage)에 저장됩니다.
  */
 (function (root) {
   'use strict';
-  var KEY = 'dolbom-ledger-v1';
+  var KEY = 'center-acnt-v2';
   var Core = root.Core;
 
-  function uid(prefix) {
-    return (prefix || 'x') + Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
-  }
+  function uid(p) { return (p || 'x') + Date.now().toString(36) + Math.random().toString(36).slice(2, 7); }
 
   function blank() {
-    var year = new Date().getFullYear();
     return {
-      version: 1,
-      org: { name: '', code: '', ceo: '', bizNo: '', address: '', phone: '' },
-      units: ['방문요양'],
-      accounts: Core.defaultAccounts(),
+      version: 2,
+      company: {
+        name: '세종우리노인복지센터', bizNo: '', ltcNo: '', ceo: '', ceoRrn: '', ceoPhone: '', tel: '', fax: '', email: '',
+        ratioMode: '서비스 균등', mgmtNo: '', capacity: '', current: '', zip: '', address: '', address2: '',
+        bank: '', account: '', holder: '', minWage: 10700, seal: '', acct1: '', acct2: '', incomeOfficer: '', expenseOfficer: '', programName: '우리센터 회계관리'
+      },
       rates: JSON.parse(JSON.stringify(Core.DEFAULT_RATES)),
-      openingBalance: 0,
-      openingDate: year + '-01-01',
-      transactions: [],
-      budgets: {},          // "연도|회계단위" -> { accountId: 금액 }
+      bankbooks: [],     // 계좌 관리
+      bankTx: [],        // 은행 거래 내역 (엑셀 업로드)
+      bookTx: [],        // 장부 거래 내역
+      similarity: [],    // 유사세목 {id, kind, semok, keywords[]}
+      closes: {},        // 마감 {'YYYY-MM': {centerAt, adminAt}}
+      receiptsClosed: {},// 영수증 마감 {'YYYY-MM': date}
+      budgets: {},       // '연도|서비스' -> {status, rows: {세목: [{item, total, unit, qty, months, fund}]}}
       employees: [],
-      payrolls: [],         // { id, month, unit, rows:[{empId, ...calcPay}], posted }
+      payrolls: {},      // 'YYYY-MM' -> { closed, rows: { empId: { work:{}, manual:{} } } }
+      insReq: [],        // 사대보험 신청(신고)이력
+      sevReq: [],        // 퇴직금 신청(정산)이력
+      rPapers: [],       // 상태변화기록지
       recipients: [],
-      copays: [],           // { id, month, recipientId, totalCost, copay, nonCovered, paid, paidDate }
-      donations: [],
+      services: [],      // 공단 청구상세(서비스 제공 기록)
+      plans: [],         // 일정계획 업로드
+      claims: [],        // 청구내역 업로드
+      copay: {},         // 'YYYY-MM' -> { recipientId: {...} }
+      laborContracts: {},// 연도 -> 설정
+      memos: [],
+      lastBackup: '',
       seq: 0,
-      ui: { year: year, unit: '전체' }
+      ui: { year: new Date().getFullYear() }
     };
   }
 
   function migrate(s) {
     var b = blank();
     Object.keys(b).forEach(function (k) { if (s[k] === undefined) s[k] = b[k]; });
+    Object.keys(b.company).forEach(function (k) { if (s.company[k] === undefined) s.company[k] = b.company[k]; });
     Object.keys(b.rates).forEach(function (k) { if (s.rates[k] === undefined) s.rates[k] = b.rates[k]; });
-    if (!s.ui) s.ui = b.ui;
     return s;
   }
 
   var state;
   function load() {
-    try {
-      var raw = root.localStorage.getItem(KEY);
-      state = raw ? migrate(JSON.parse(raw)) : blank();
-    } catch (e) {
-      console.error(e);
-      state = blank();
-    }
+    try { var raw = root.localStorage.getItem(KEY); state = raw ? migrate(JSON.parse(raw)) : blank(); }
+    catch (e) { console.error(e); state = blank(); }
     return state;
   }
   function save() {
-    root.localStorage.setItem(KEY, JSON.stringify(state));
+    try { root.localStorage.setItem(KEY, JSON.stringify(state)); }
+    catch (e) { alert('저장 공간이 부족합니다. [업체 정보 > 백업]으로 자료를 내려받은 뒤 오래된 업로드 자료를 지워 주세요.'); throw e; }
   }
   function get() { return state; }
   function replace(s) { state = migrate(s); save(); }
   function reset() { state = blank(); save(); }
-
   function nextSeq() { state.seq = (state.seq || 0) + 1; return state.seq; }
 
-  // 거래(수입·지출) 추가/수정. source가 같은 자동 거래는 교체합니다.
-  function upsertTx(tx) {
-    if (!tx.id) { tx.id = uid('t'); tx.seq = nextSeq(); state.transactions.push(tx); }
-    else {
-      var i = state.transactions.findIndex(function (t) { return t.id === tx.id; });
-      if (i >= 0) state.transactions[i] = Object.assign(state.transactions[i], tx);
-      else { tx.seq = nextSeq(); state.transactions.push(tx); }
-    }
-    return tx;
+  function addBookTx(tx) {
+    tx.id = tx.id || uid('b'); tx.seq = tx.seq || nextSeq();
+    state.bookTx.push(tx); return tx;
   }
-  function removeTx(id) {
-    state.transactions = state.transactions.filter(function (t) { return t.id !== id; });
+  function removeBookTxBySource(src) {
+    state.bookTx = state.bookTx.filter(function (t) { return t.source !== src; });
   }
-  function removeTxBySource(source) {
-    state.transactions = state.transactions.filter(function (t) { return t.source !== source; });
-  }
-  function account(id) {
-    return state.accounts.find(function (a) { return a.id === id; });
-  }
-  function accountByMok(kind, mok) {
-    return state.accounts.find(function (a) { return a.kind === kind && a.mok === mok; });
-  }
+  function byId(list, id) { return (state[list] || []).find(function (x) { return x.id === id; }); }
 
-  root.Store = {
-    load: load, save: save, get: get, replace: replace, reset: reset, uid: uid,
-    upsertTx: upsertTx, removeTx: removeTx, removeTxBySource: removeTxBySource,
-    account: account, accountByMok: accountByMok, blank: blank, KEY: KEY
-  };
+  root.Store = { load: load, save: save, get: get, replace: replace, reset: reset, uid: uid, blank: blank, addBookTx: addBookTx, removeBookTxBySource: removeBookTxBySource, byId: byId, nextSeq: nextSeq, KEY: KEY };
 })(this);
