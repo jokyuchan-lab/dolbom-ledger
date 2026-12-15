@@ -1,0 +1,69 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>우리센터 회계관리</title>
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+<div class="topbar no-print">
+  <div class="wrap">
+    <span class="tb-center"><b id="centerName"></b> 님 환영합니다.</span>
+    <span class="grow"></span>
+    <a href="#company/info">업체 정보</a>
+    <a href="#company/backup" class="tb-backup">백업하기</a>
+  </div>
+</div>
+<header class="navbar no-print">
+  <div class="wrap">
+    <a href="#home" class="brand"><span class="logo" aria-hidden="true">우리</span><span class="brand-t"><b id="brandName"></b><small id="brandSub"></small></span></a>
+    <ul id="mainNav" class="nav"></ul>
+  </div>
+</header>
+<main id="main" class="wrap"></main>
+<footer class="foot no-print"><div class="wrap">자료는 이 컴퓨터의 브라우저에만 저장됩니다. 매주 [업체 정보 &gt; 백업·복원]에서 백업 파일을 받아 두세요.</div></footer>
+<div id="toast" role="status"></div>
+<dialog id="dlg"></dialog>
+
+<script src="js/core.js"></script>
+<script src="js/xlsx-lite.js"></script>
+<script src="js/store.js"></script>
+<script src="js/ui.js"></script>
+<script src="js/pages/acnt.js"></script>
+<script src="js/pages/salary.js"></script>
+<script src="js/pages/employee.js"></script>
+<script src="js/pages/care.js"></script>
+<script src="js/pages/company.js"></script>
+<script src="js/pages/migrate.js"></script>
+<script>
+(function () {
+  'use strict';
+  Store.load();
+  // 버튼: data-act="이름"
+  document.addEventListener('click', function (e) {
+    var el = e.target.closest('[data-act]');
+    if (!el) return;
+    var fn = UI.ACT[el.dataset.act];
+    if (!fn) return;
+    e.preventDefault();
+    try { var r = fn(el, e); if (r && r.catch) r.catch(function (err) { console.error(err); alert('처리 중 문제가 생겼습니다: ' + err.message); }); }
+    catch (err) { console.error(err); alert('처리 중 문제가 생겼습니다: ' + err.message); }
+  });
+  // 금액 칸: 입력이 끝나면 쉼표 넣기
+  document.addEventListener('focusout', function (e) {
+    var el = e.target;
+    if (el.classList && el.classList.contains('money') && el.tagName === 'INPUT' && el.value !== '') {
+      var n = Core.num(el.value); el.value = Core.won(n);
+    }
+  });
+  document.addEventListener('focusin', function (e) {
+    var el = e.target;
+    if (el.classList && el.classList.contains('money') && el.tagName === 'INPUT') setTimeout(function () { el.select(); }, 0);
+  });
+  window.addEventListener('hashchange', function () { UI.render(); window.scrollTo(0, 0); });
+  UI.render();
+})();
+</script>
+</body>
+</html>
