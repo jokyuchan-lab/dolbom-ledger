@@ -1,0 +1,9 @@
+{
+  "name": "dolbom-ledger",
+  "version": "0.1.0",
+  "private": true,
+  "description": "장기요양기관용 자체 회계 프로그램 (돌봄장부)",
+  "scripts": {
+    "test": "node --test tests/*.test.js"
+  }
+}
