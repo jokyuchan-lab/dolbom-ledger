@@ -26,7 +26,7 @@
     }
     return null;
   }
-  var TYPE_NAME = { ledger: '장부 거래내역', employee: '직원 리스트', recipient: '수급자 리스트', bank: '은행 거래내역' };
+  var TYPE_NAME = { ledger: '장부 거래내역', employee: '직원 리스트', recipient: '수급자 리스트', bank: '은행 거래내역', bankbook: '계좌', similarity: '유사세목' };
 
   // ---------- 장부 ----------
   function ledgerRows(tb) {
@@ -148,6 +148,63 @@
     }).filter(function (r) { return r.name && !/^(합계|총계)$/.test(r.name); });
   }
 
+
+  // ---------- 크롬에서 넘겨받기 ----------
+  // 실버원 창에서 이 창을 열고 postMessage로 자료를 보낸다. 실버원 주소에서 온 것만 받는다.
+  // 주민번호·계좌번호는 이 길로 받지 않는다 (엑셀 리스트로만 채움).
+  var NO_ID = function (o) { var c = Object.assign({}, o); delete c.rrn; delete c.account; delete c.holder; return c; };
+  window.addEventListener('message', function (e) {
+    if (!/^https:\/\/(www\.)?silverone\.kr$/.test(e.origin)) return;
+    var d = e.data; if (!d || d.type !== 'silverone-import') return;
+    var got = [];
+    if (Array.isArray(d.ledger) && d.ledger.length) {
+      var rows = d.ledger.map(function (r) {
+        var kind = r.kind === 'in' ? 'in' : 'out';
+        return { date: C.normDate(r.date), kind: kind, amount: num(r.amount), account: String(r.account || ''), desc: String(r.desc || ''), semokText: String(r.semokText || ''), semok: C.semokFromText(r.semokText, kind), fund: String(r.fund || ''), srv: String(r.srv || ''), recip: String(r.recip || ''), ok: true };
+      }).filter(function (r) { return r.date && r.amount; });
+      pending.push({ file: '크롬으로 받은 장부', type: 'ledger', rows: rows, summary: ledgerSummary(rows) }); got.push('ledger:' + rows.length);
+    }
+    if (Array.isArray(d.employees) && d.employees.length) {
+      var em = d.employees.map(NO_ID).map(function (r) { r.workStart = C.normDate(r.workStart); r.workEnd = C.normDate(r.workEnd); return r; }).filter(function (r) { return r.name; });
+      pending.push({ file: '크롬으로 받은 직원', type: 'employee', rows: em }); got.push('employee:' + em.length);
+    }
+    if (Array.isArray(d.recipients) && d.recipients.length) {
+      var rc = d.recipients.map(NO_ID).map(function (r) { r.copayType = C.copayTypeFromText(r.copayType) || '일반(15%)'; return r; }).filter(function (r) { return r.name; });
+      pending.push({ file: '크롬으로 받은 수급자', type: 'recipient', rows: rc }); got.push('recipient:' + rc.length);
+    }
+    if (Array.isArray(d.bankbooks) && d.bankbooks.length) {
+      pending.push({ file: '크롬으로 받은 계좌', type: 'bankbook', rows: d.bankbooks.map(NO_ID) }); got.push('bankbook:' + d.bankbooks.length);
+    }
+    if (Array.isArray(d.similarity) && d.similarity.length) {
+      pending.push({ file: '크롬으로 받은 유사세목', type: 'similarity', rows: d.similarity }); got.push('similarity:' + d.similarity.length);
+    }
+    if (U.route() !== 'company/import') location.hash = '#company/import'; else U.render();
+    try { e.source.postMessage({ type: 'silverone-import-ack', got: got }, e.origin); } catch (err) { /* 무시 */ }
+  });
+  function importBankbooks(rows) {
+    var s = st(), n = 0;
+    rows.forEach(function (r) {
+      var alias = String(r.alias || '').trim(); if (!alias) return;
+      var b = s.bankbooks.find(function (x) { return x.alias === alias; });
+      var fields = { bank: r.bank || '', type: r.type || '법인계좌', fund: C.FUNDS.indexOf(r.fund) >= 0 ? r.fund : '수익사업', srv: C.SERVICES.indexOf(r.srv) >= 0 ? r.srv : '', status: /해지/.test(r.status || '') ? '해지' : '정상' };
+      if (b) Object.keys(fields).forEach(function (k) { if (fields[k] && !b[k]) b[k] = fields[k]; });
+      else { s.bankbooks.push(Object.assign({ id: S.uid('bb'), alias: alias, number: '', holder: s.company.name, openingDate: new Date().getFullYear() + '-01-01', openingBalance: 0, fromSilverone: true }, fields)); n++; }
+    });
+    return n;
+  }
+  function importSimilarity(rows) {
+    var s = st(), n = 0;
+    rows.forEach(function (r) {
+      var kind = r.kind === 'in' ? 'in' : 'out', code = C.semokFromText(r.semokText || r.semok, kind); if (!code) return;
+      var kws = (Array.isArray(r.keywords) ? r.keywords : String(r.keywords || '').split(/[,\n]/)).map(function (k) { return String(k).trim(); }).filter(Boolean);
+      if (!kws.length) return;
+      var rule = s.similarity.find(function (x) { return x.kind === kind && x.semok === code; });
+      if (!rule) { rule = { id: S.uid('s'), kind: kind, semok: code, keywords: [] }; s.similarity.push(rule); }
+      kws.forEach(function (k) { if (rule.keywords.indexOf(k) < 0) { rule.keywords.push(k); n++; } });
+    });
+    return n;
+  }
+
   // ---------- 화면 ----------
   U.page('company/import', {
     title: '실버원 자료 가져오기',
@@ -174,6 +231,7 @@
             d = s.count + '건 (' + s.from + ' ~ ' + s.to + ')<br>계좌: ' + Object.keys(s.accounts).map(function (a) { return esc(a) + ' ' + s.accounts[a] + '건'; }).join(', ') +
               (s.noSemok ? '<br><span class="out">세목을 알아보지 못한 거래 ' + s.noSemok + '건' + (s.unknown.length ? ' (' + esc(s.unknown.slice(0, 5).join(', ')) + (s.unknown.length > 5 ? ' 등' : '') + ')' : '') + ': 옮긴 뒤 [장부 내역]에서 골라 주세요.</span>' : '');
           } else if (p.type === 'bank') d = '은행 거래내역 파일입니다. [회계 &gt; 전체 내역]의 [은행 거래내역 엑셀 올리기]로 올려 주세요.';
+          else if (p.type === 'bankbook' || p.type === 'similarity') d = p.rows.length + '개';
           else d = p.rows.length + '명';
           h += '<tr><td>' + esc(p.file) + '</td><td class="c">' + esc(TYPE_NAME[p.type] || '알 수 없음') + '</td><td>' + d + '</td></tr>';
         });
@@ -229,10 +287,12 @@
   U.act('mg-run', function () {
     var ok = pending.filter(function (p) { return p.rows && !p.error && p.type !== 'bank'; });
     // 수급자 → 직원 → 장부 순서 (장부의 수급자 연결 때문)
-    var order = { recipient: 1, employee: 2, ledger: 3 };
+    var order = { bankbook: 0, similarity: 0, recipient: 1, employee: 2, ledger: 3 };
     ok.sort(function (a, b) { return order[a.type] - order[b.type]; });
     var msg = [];
     ok.forEach(function (p) {
+      if (p.type === 'bankbook') msg.push('계좌 ' + importBankbooks(p.rows) + '개 추가');
+      if (p.type === 'similarity') msg.push('유사세목 낱말 ' + importSimilarity(p.rows) + '개 추가');
       if (p.type === 'recipient') { var r = importPeople(st().recipients, p.rows); msg.push('수급자 ' + r.added + '명 추가' + (r.updated ? ', ' + r.updated + '명은 이미 있어 빈 칸만 채움' : '')); }
       if (p.type === 'employee') { var e = importPeople(st().employees, p.rows); msg.push('직원 ' + e.added + '명 추가' + (e.updated ? ', ' + e.updated + '명은 이미 있어 빈 칸만 채움' : '')); }
       if (p.type === 'ledger') { var l = importLedger(p.rows); msg.push('장부 ' + l.added + '건 추가' + (l.dup ? ' (이미 있는 ' + l.dup + '건 건너뜀)' : '') + (l.newBooks ? ', 계좌 ' + l.newBooks + '개 만듦' : '') + (l.learned ? ', 유사세목 ' + l.learned + '개 배움' : '')); }
