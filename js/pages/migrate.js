@@ -153,9 +153,12 @@
   // 실버원 창에서 이 창을 열고 postMessage로 자료를 보낸다. 실버원 주소에서 온 것만 받는다.
   // 주민번호·계좌번호는 이 길로 받지 않는다 (엑셀 리스트로만 채움).
   var NO_ID = function (o) { var c = Object.assign({}, o); delete c.rrn; delete c.account; delete c.holder; return c; };
+  var lastBridgeId = null;
   window.addEventListener('message', function (e) {
     if (!/^https:\/\/(www\.)?silverone\.kr$/.test(e.origin)) return;
     var d = e.data; if (!d || d.type !== 'silverone-import') return;
+    if (d.id && d.id === lastBridgeId) { try { e.source.postMessage({ type: 'silverone-import-ack', got: ['again'] }, e.origin); } catch (err) { /* 무시 */ } return; }
+    lastBridgeId = d.id;
     var got = [];
     if (Array.isArray(d.ledger) && d.ledger.length) {
       var rows = d.ledger.map(function (r) {
@@ -169,7 +172,7 @@
       pending.push({ file: '크롬으로 받은 직원', type: 'employee', rows: em }); got.push('employee:' + em.length);
     }
     if (Array.isArray(d.recipients) && d.recipients.length) {
-      var rc = d.recipients.map(NO_ID).map(function (r) { r.copayType = C.copayTypeFromText(r.copayType) || '일반(15%)'; return r; }).filter(function (r) { return r.name; });
+      var rc = d.recipients.map(NO_ID).map(function (r) { r.copayType = C.copayTypeFromText(r.copayType) || '일반(15%)'; r.birth = C.normDate(r.birth); return r; }).filter(function (r) { return r.name; });
       pending.push({ file: '크롬으로 받은 수급자', type: 'recipient', rows: rc }); got.push('recipient:' + rc.length);
     }
     if (Array.isArray(d.bankbooks) && d.bankbooks.length) {
