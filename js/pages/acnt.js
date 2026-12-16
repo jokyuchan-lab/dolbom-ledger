@@ -52,7 +52,7 @@
     });
     st().bookTx.forEach(function (t) {
       if (bankbookId && t.bankbookId !== bankbookId) return;
-      if (t.date < before) sum += t.kind === 'in' ? num(t.amount) : -num(t.amount);
+      if (t.date < before) sum += C.cashDelta(t);
     });
     return sum;
   }
@@ -123,7 +123,7 @@
       if (!b.id) return;
       var open = bookOpening(b.id, bookF.from);
       var inS = 0, outS = 0;
-      filterBook(Object.assign({}, bookF, { bankbookId: b.id, kind: '' })).forEach(function (t) { if (t.kind === 'in') inS += num(t.amount); else outS += num(t.amount); });
+      filterBook(Object.assign({}, bookF, { bankbookId: b.id, kind: '' })).forEach(function (t) { if (C.isCarry(t)) return; if (t.kind === 'in') inS += num(t.amount); else outS += num(t.amount); });
       T.open += open; T.in += inS; T.out += outS;
       sumRows += '<tr><td>' + esc(b.alias) + '</td><td>' + esc(b.number) + '</td><td class="r">' + won(open) + '</td><td class="r in">' + won(inS) + '</td><td class="r out">' + won(outS) + '</td><td class="r">' + won(open + inS - outS) + '</td></tr>';
     });
@@ -131,7 +131,7 @@
     // 잔액 계산(날짜순)
     var bal = bookOpening(bookF.bankbookId, bookF.from), balMap = {};
     C.sortTx(st().bookTx.filter(function (t) { return t.date >= bookF.from && t.date <= bookF.to && (!bookF.bankbookId || t.bankbookId === bookF.bankbookId); })).forEach(function (t) {
-      bal += t.kind === 'in' ? num(t.amount) : -num(t.amount); balMap[t.id] = bal;
+      bal += C.cashDelta(t); balMap[t.id] = bal;
     });
     list = list.reverse();
     var per = 30, pages = Math.max(1, Math.ceil(list.length / per)); if (bookF.page > pages) bookF.page = pages;

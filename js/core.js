@@ -180,8 +180,14 @@
   }
 
   /** 현금출납부 */
+  /**
+   * 이월금(관 9: 전년도이월금 등)은 통장 돈이 새로 들어온 것이 아니라 작년 잔액을 장부에 옮겨 적은 것.
+   * 결산서(세입)에는 들어가지만 통장 잔액·현금출납부 계산에서는 뺀다. (실버원도 같은 방식)
+   */
+  function isCarry(t) { return !!t && t.kind === 'in' && /^409/.test(String(t.semok || '')); }
+  function cashDelta(t) { return isCarry(t) ? 0 : (t.kind === 'in' ? 1 : -1) * num(t.amount); }
   function cashbook(transactions, opening, from, to) {
-    var bal = num(opening), sorted = sortTx(transactions), rows = [], inSum = 0, outSum = 0;
+    var bal = num(opening), sorted = sortTx(transactions.filter(function (t) { return !isCarry(t); })), rows = [], inSum = 0, outSum = 0;
     sorted.forEach(function (t) {
       var amt = num(t.amount);
       if (from && t.date < from) { bal += t.kind === 'in' ? amt : -amt; return; }
@@ -366,7 +372,7 @@
     semokInfo: semokInfo, semoks: semoks,
     calcSalary: calcSalary, calcSeverance: calcSeverance, calcCopay: calcCopay,
     cashbook: cashbook, sumBySemok: sumBySemok, monthlyBySemok: monthlyBySemok, settlement: settlement,
-    classify: classify, semokFromText: semokFromText, copayTypeFromText: copayTypeFromText, toCSV: toCSV, tableToObjects: tableToObjects, pick: pick, normDate: normDate, normTime: normTime,
+    classify: classify, isCarry: isCarry, cashDelta: cashDelta, semokFromText: semokFromText, copayTypeFromText: copayTypeFromText, toCSV: toCSV, tableToObjects: tableToObjects, pick: pick, normDate: normDate, normTime: normTime,
     ageFromRrn: ageFromRrn, maskRrn: maskRrn,
     floor10: floor10, num: num, won: won, pad: pad, sortTx: sortTx
   };

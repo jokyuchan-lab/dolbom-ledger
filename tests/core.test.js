@@ -137,3 +137,16 @@ test('본인부담 글자 → 구분', () => {
   assert.equal(C.copayTypeFromText('기초'), '기초(0%)');
   assert.equal(C.copayTypeFromText('의료 7.5'), '의료(7.5%)');
 });
+
+test('이월금은 결산에는 들어가고 통장 잔액에는 안 들어간다', () => {
+  const tx = [
+    { date: '2026-01-01', kind: 'in', amount: 27653365, semok: '409010101', seq: 1 },
+    { date: '2026-01-05', kind: 'in', amount: 1000, semok: '401010201', seq: 2 },
+    { date: '2026-01-06', kind: 'out', amount: 300, semok: '501030301', seq: 3 }
+  ];
+  const b = C.cashbook(tx, 27653365, '2026-01-01', '2026-12-31');
+  assert.equal(b.closing, 27653365 + 700);
+  assert.equal(b.rows.length, 2);
+  assert.equal(C.sumBySemok(tx)['409010101'], 27653365);
+  assert.equal(C.cashDelta(tx[0]), 0);
+});
