@@ -250,7 +250,7 @@
           '<table class="grid"><thead><tr><th>계좌</th><th>시작일</th><th>시작 잔액</th><th>거래 수</th><th>지금 잔액(계산)</th></tr></thead><tbody>';
         books.forEach(function (b) {
           var txs = st().bookTx.filter(function (t) { return t.bankbookId === b.id; });
-          var bal = num(b.openingBalance) + txs.reduce(function (a, t) { return a + (t.kind === 'in' ? 1 : -1) * num(t.amount); }, 0);
+          var bal = num(b.openingBalance) + txs.reduce(function (a, t) { return a + C.cashDelta(t); }, 0);
           h += '<tr><td>' + esc(b.alias) + '</td><td class="c"><input type="date" class="mg-od" data-id="' + b.id + '" value="' + esc(b.openingDate || '') + '"></td><td class="c"><input class="money w110 mg-ob" data-id="' + b.id + '" value="' + won(b.openingBalance || 0) + '"></td><td class="r">' + txs.length + '</td><td class="r b">' + won(bal) + '</td></tr>';
         });
         h += '</tbody></table><p class="hint">"지금 잔액"이 실버원(또는 실제 통장)의 오늘 잔액과 같으면 제대로 옮겨진 것입니다. 은행·계좌번호는 [회계 &gt; 계좌 관리]에서 채울 수 있습니다.</p>';

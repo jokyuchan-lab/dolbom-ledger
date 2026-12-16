@@ -16,7 +16,7 @@
       var und = s.bookTx.filter(function (t) { return !t.semok; }).length;
       var notApplied = s.bankTx.filter(function (t) { return !t.applied; }).length;
       var openMonths = []; for (var i = 1; i < new Date().getMonth() + 1; i++) { var k = y + '-' + C.pad(i); if (!(s.closes[k] || {}).centerAt && s.bookTx.some(function (t) { return t.date.slice(0, 7) === k; })) openMonths.push(i + '월'); }
-      var bal = s.bankbooks.reduce(function (a, b) { return a + num(b.openingBalance); }, 0) + s.bookTx.reduce(function (a, t) { return a + (t.kind === 'in' ? 1 : -1) * num(t.amount); }, 0);
+      var bal = s.bankbooks.reduce(function (a, b) { return a + num(b.openingBalance); }, 0) + s.bookTx.reduce(function (a, t) { return a + C.cashDelta(t); }, 0);
       var empN = s.employees.filter(function (e) { return e.status === '재직'; }).length, recN = s.recipients.filter(function (r) { return r.status === '수급중'; }).length;
       var mw = num(s.company.minWage) || 10700;
       var empty = !s.bankbooks.length && !s.employees.length;
