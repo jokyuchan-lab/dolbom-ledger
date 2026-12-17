@@ -167,7 +167,7 @@
       var und = !t.semok || t.semok.charAt(0) === '0';
       h += '<tr data-id="' + t.id + '"' + (lock ? ' class="locked"' : '') + '><td class="c"><input type="checkbox" class="bo-ck" value="' + t.id + '"></td><td class="c nowrap">' + t.date + '</td>' +
         '<td class="c b ' + t.kind + '">' + (t.kind === 'in' ? '수입' : '지출') + (num(t.amount) < 0 ? '<br><small>반납</small>' : '') + '</td>' +
-        '<td><select class="bo-f semok' + (und ? ' undecided' : '') + '" data-k="semok"' + lock + '>' + U.semokOpts(t.kind, t.semok || '0' + t.kind) + '</select></td>' +
+        '<td><select class="bo-f semok' + (und ? ' undecided' : '') + '" data-k="semok"' + lock + '>' + U.semokOpts(t.kind, t.semok || '0' + t.kind) + '</select>' + (und && t.guess ? '<div class="guess' + (t.guess.sure ? '' : ' weak') + '">추천: ' + esc(U.semokName(t.guess.semok)) + (t.guess.sure ? '' : ' (확인 필요)') + '</div>' : '') + '</td>' +
         '<td><input class="bo-f" data-k="desc" value="' + esc(t.desc) + '"' + lock + '></td>' +
         '<td><select class="bo-f w90" data-k="recipientId"' + lock + '>' + U.opts(recOpts, t.recipientId, '이름') + '</select></td>' +
         '<td class="r in">' + (t.kind === 'in' ? won(t.amount) : '') + '</td><td class="r out">' + (t.kind === 'out' ? won(t.amount) : '') + '</td><td class="r">' + (balMap[t.id] !== undefined ? won(balMap[t.id]) : '') + '</td>' +
@@ -899,5 +899,65 @@
     U.csv('예산_' + el.dataset.k.replace('|', '_') + '.csv', rows);
   });
 
-  window.Acnt = { budgetByMok: budgetByMok, budgetRowTotal: budgetRowTotal, isClosed: isClosed };
+
+  // =====================================================
+  // 세목 추천·비교
+  //  - 세목이 정해진 거래로 배워서 미정 거래에 "추천 세목"(t.guess)을 붙인다. 진짜 세목(t.semok)은 건드리지 않는다.
+  //  - 나중에 실버원에서 세목이 정해져 다시 가져오면, 추천과 실제를 비교한다.
+  // =====================================================
+  var guessF = { show: 'diff' };
+  function runGuess() {
+    var s = st(), model = C.trainGuesser(s.bookTx), n = 0, today = U.today();
+    s.bookTx.forEach(function (t) {
+      if (t.semok && t.semok.charAt(0) !== '0') return;
+      var g = C.guessSemok(model, t); if (!g) return;
+      t.guess = { semok: g.semok, conf: g.conf, sure: g.sure, at: today }; n++;
+    });
+    return n;
+  }
+  function guessRow(t, extra) {
+    var b = st().bankbooks.find(function (x) { return x.id === t.bankbookId; }) || {};
+    return '<tr><td class="c nowrap">' + t.date + '</td><td>' + esc(b.alias || '') + '</td><td class="c ' + t.kind + '">' + (t.kind === 'in' ? '수입' : '지출') + '</td><td class="r">' + won(t.amount) + '</td><td>' + esc(t.desc) + '</td>' + extra + '</tr>';
+  }
+  U.page('acnt/guess', {
+    title: '세목 추천·비교',
+    render: function () {
+      var tx = st().bookTx;
+      var open = tx.filter(function (t) { return !t.semok || t.semok.charAt(0) === '0'; });
+      var withG = open.filter(function (t) { return t.guess; }), sure = withG.filter(function (t) { return t.guess.sure; }).length;
+      var done = tx.filter(function (t) { return t.guess && t.semok && t.semok.charAt(0) !== '0'; });
+      var same = done.filter(function (t) { return t.guess.semok === t.semok; });
+      var h = U.title('세목 추천·비교') +
+        '<p class="hint">세목이 정해진 지난 거래를 배워서, 세목이 비어 있는 거래에 <b>추천 세목</b>을 붙입니다. 추천은 장부의 세목 칸 아래에만 보이고, 결산·시산표에는 들어가지 않습니다. ' +
+        '나중에 실버원에서 세목이 정해진 장부를 다시 가져오면, 추천과 실제 세목을 아래에서 비교합니다.</p>' +
+        '<table class="grid sum"><tbody>' +
+        '<tr><th>세목 미정 거래</th><td class="r">' + open.length + '건</td><th>추천 붙음</th><td class="r">' + withG.length + '건 (확신 높음 ' + sure + ' / 확인 필요 ' + (withG.length - sure) + ')</td></tr>' +
+        '<tr><th>실버원 세목과 비교된 거래</th><td class="r">' + done.length + '건</td><th>맞힌 비율</th><td class="r">' + (done.length ? Math.round(same.length / done.length * 1000) / 10 + '% (' + same.length + '건)' : '아직 없음') + '</td></tr>' +
+        '</tbody></table>' +
+        '<div class="bar"><button class="btn btn-primary" data-act="gs-run">추천 다시 계산</button> ' +
+        '<select id="gsShow">' + U.opts([['diff', '다르게 추천한 거래'], ['open', '세목 미정 거래와 추천'], ['same', '맞힌 거래']], guessF.show) + '</select></div>';
+      if (guessF.show === 'open') {
+        h += '<table class="grid"><thead><tr><th>거래일자</th><th>계좌</th><th>구분</th><th>금액</th><th>적요</th><th>추천 세목</th><th>확신</th></tr></thead><tbody>';
+        if (!open.length) h += '<tr><td colspan="7" class="empty">세목 미정 거래가 없습니다.</td></tr>';
+        C.sortTx(open).forEach(function (t) { h += guessRow(t, '<td>' + (t.guess ? esc(U.semokName(t.guess.semok)) : '') + '</td><td class="c">' + (t.guess ? (t.guess.sure ? '높음' : '확인 필요') : '') + '</td>'); });
+      } else {
+        var list = guessF.show === 'same' ? same : done.filter(function (t) { return t.guess.semok !== t.semok; });
+        // 어떤 세목을 어떤 세목으로 잘못 봤는지 묶음
+        var pairs = {};
+        list.forEach(function (t) { var k = t.guess.semok + '>' + t.semok; pairs[k] = (pairs[k] || 0) + 1; });
+        if (guessF.show === 'diff' && list.length) {
+          h += '<table class="grid sum"><thead><tr><th>내 추천</th><th>정해진 세목</th><th>건수</th></tr></thead><tbody>' +
+            Object.keys(pairs).sort(function (a, b) { return pairs[b] - pairs[a]; }).map(function (k) { var p = k.split('>'); return '<tr><td>' + esc(U.semokName(p[0])) + '</td><td>' + esc(U.semokName(p[1])) + '</td><td class="r">' + pairs[k] + '</td></tr>'; }).join('') + '</tbody></table>';
+        }
+        h += '<table class="grid"><thead><tr><th>거래일자</th><th>계좌</th><th>구분</th><th>금액</th><th>적요</th><th>내 추천</th><th>정해진 세목</th></tr></thead><tbody>';
+        if (!list.length) h += '<tr><td colspan="7" class="empty">' + (done.length ? '해당 거래가 없습니다.' : '아직 비교할 거래가 없습니다. 실버원에서 세목이 정해지면 [실버원 자료 가져오기]로 장부를 다시 가져오세요.') + '</td></tr>';
+        C.sortTx(list).forEach(function (t) { h += guessRow(t, '<td>' + esc(U.semokName(t.guess.semok)) + (t.guess.sure ? '' : ' <small>(확인 필요)</small>') + '</td><td>' + esc(U.semokName(t.semok)) + '</td>'); });
+      }
+      return U.withSide('회계', h + '</tbody></table>');
+    },
+    after: function (root) { root.querySelector('#gsShow').addEventListener('change', function (e) { guessF.show = e.target.value; U.render(); }); }
+  });
+  U.act('gs-run', function () { var n = runGuess(); U.commit('세목 미정 거래 ' + n + '건에 추천 세목을 붙였습니다.'); });
+
+  window.Acnt = { runGuess: runGuess, budgetByMok: budgetByMok, budgetRowTotal: budgetRowTotal, isClosed: isClosed };
 })();

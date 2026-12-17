@@ -150,3 +150,21 @@ test('이월금은 결산에는 들어가고 통장 잔액에는 안 들어간�
   assert.equal(C.sumBySemok(tx)['409010101'], 27653365);
   assert.equal(C.cashDelta(tx[0]), 0);
 });
+
+test('세목 추천: 지난 장부의 적요로 세목을 맞힌다', () => {
+  const tx = [];
+  for (let i = 0; i < 5; i++) {
+    tx.push({ kind: 'out', desc: '한전 전기요금 ' + (i + 1) + '월', amount: 300000 + i, semok: '501030301' });
+    tx.push({ kind: 'out', desc: '쿠팡 기저귀', amount: 50000, semok: '503010201' });
+    tx.push({ kind: 'out', desc: '새롬주유소', amount: 70000, semok: '501030501' });
+    tx.push({ kind: 'in', desc: '본인부담금 ' + i, amount: 100000, semok: '401010201' });
+  }
+  tx.push({ kind: 'in', desc: '이월', amount: 1, semok: '409010101' }); // 이월금은 배우지 않음
+  const m = C.trainGuesser(tx);
+  assert.equal(C.guessSemok(m, { kind: 'out', desc: '한전 전기요금 12월', amount: 1 }).semok, '501030301');
+  assert.equal(C.guessSemok(m, { kind: 'out', desc: '새롬주유소', amount: 1 }).semok, '501030501');
+  const g = C.guessSemok(m, { kind: 'in', desc: '본인부담금 9', amount: 1 });
+  assert.equal(g.semok, '401010201');
+  assert.ok(g.conf > 0.9);
+  assert.equal(C.guessSemok(C.trainGuesser([]), { kind: 'out', desc: 'x' }), null);
+});
