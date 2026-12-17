@@ -168,3 +168,15 @@ test('세목 추천: 지난 장부의 적요로 세목을 맞힌다', () => {
   assert.ok(g.conf > 0.9);
   assert.equal(C.guessSemok(C.trainGuesser([]), { kind: 'out', desc: 'x' }), null);
 });
+
+test('세목 추천 시험: 각 달 이전 장부로만 배워 맞혀 본다', () => {
+  const tx = [];
+  ['2026-01', '2026-02', '2026-03'].forEach(m => {
+    tx.push({ date: m + '-05', kind: 'out', desc: '새롬주유소', amount: 50000, semok: '501030501' });
+    tx.push({ date: m + '-06', kind: 'out', desc: '한전 전기요금', amount: 300000, semok: '501030301' });
+  });
+  const r = C.backtestGuesser(tx, '2026-01');
+  assert.deepEqual(r.months.map(m => m.month), ['2026-02', '2026-03']); // 1월은 배울 게 없어 건너뜀
+  assert.equal(r.n, 4);
+  assert.equal(r.ok, 4);
+});

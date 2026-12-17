@@ -88,6 +88,7 @@
       added++;
     });
     var learned = learnSimilarity();
+    if (window.Acnt && window.Acnt.runGuess) window.Acnt.runGuess(); // 새로 배운 것으로 미정 거래 추천을 다시 붙임
     return { added: added, dup: dup, newBooks: newBooks, learned: learned, filled: filled };
   }
   // 지난 장부에서 "적요 → 세목"이 늘 같은 것을 유사세목 설정으로 만든다

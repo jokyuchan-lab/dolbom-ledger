@@ -308,13 +308,17 @@
   }
   function guessFeatures(t) {
     var f = descTokens(t.desc);
+    // 금액 크기(10배마다 2칸). 같은 적요라도 금액대가 다르면 세목이 갈리는 경우(직접/간접 급여, 소득세 등)를 구분
+    var lb = Math.round(Math.log(Math.abs(num(t.amount)) + 1) / Math.LN10 * 2);
+    f.push('m:' + lb);
+    f.push('x:' + f[0].slice(2) + '|' + lb);
     f.push('k:' + (t.bankbookId || '') + '|' + (t.srv || ''));
     if (t.recipientId) f.push('r:1');
     var seen = {};
     return f.filter(function (x) { if (seen[x]) return false; seen[x] = 1; return true; });
   }
-  // 같은 적요(d) > 낱말(w) > 글자쌍(b). 2024~2026 장부로 시험해 고른 무게.
-  var FEATURE_WEIGHT = { d: 3, w: 1.5, b: 0.4, k: 1, r: 2 };
+  // 같은 적요(d) > 적요+금액대(x) > 낱말(w) > 글자쌍(b). 2025-07~2026-10을 한 달씩 맞혀 보며 고른 무게.
+  var FEATURE_WEIGHT = { d: 3, x: 2, w: 1.5, b: 0.4, m: 1, k: 1, r: 2 };
   function trainGuesser(txs) {
     var m = { in: { n: 0, cls: {}, g: {} }, out: { n: 0, cls: {}, g: {} } };
     (txs || []).forEach(function (t) {
@@ -328,7 +332,7 @@
   }
   /**
    * → { semok, conf, second } 또는 null
-   * conf ≥ 0.99 이면 "높음": 2025년까지 배워 2026년을 맞혀 보니 이 구간은 약 95%가 맞았다.
+   * conf ≥ 0.99 이면 "높음": 실버원 장부로 한 달씩 맞혀 보니 이 구간은 약 97%가 맞았다.
    */
   function guessSemok(model, t) {
     var M = model && model[t.kind === 'in' ? 'in' : 'out'];
@@ -347,6 +351,31 @@
     scores.forEach(function (s) { s.p = Math.exp(s.sc - mx); tot += s.p; });
     var conf = scores[0].p / tot;
     return { semok: scores[0].code, conf: Math.floor(conf * 1000) / 1000, sure: conf >= 0.99, second: scores[1] ? scores[1].code : '' };
+  }
+
+
+  /**
+   * 한 달씩 시험: 각 달 이전 장부로만 배워서 그 달 세목을 맞혀 본다 (실제로 쓰는 방식과 같음).
+   * → { n, ok, sure, sureOk, months: [{ month, n, ok }], pairs: {"추천>정답": 건수} }
+   */
+  function backtestGuesser(txs, fromMonth) {
+    var lab = (txs || []).filter(function (t) { return t && t.semok && t.semok.charAt(0) !== '0' && !isCarry(t); });
+    var months = lab.map(function (t) { return t.date.slice(0, 7); }).filter(function (m, i, a) { return m >= (fromMonth || '') && a.indexOf(m) === i; }).sort();
+    var r = { n: 0, ok: 0, sure: 0, sureOk: 0, months: [], pairs: {} };
+    months.forEach(function (mo) {
+      var model = trainGuesser(lab.filter(function (t) { return t.date < mo; })), row = { month: mo, n: 0, ok: 0 };
+      if (!model.in.n && !model.out.n) return;
+      lab.forEach(function (t) {
+        if (t.date.slice(0, 7) !== mo) return;
+        var g = guessSemok(model, t); if (!g) return;
+        var hit = g.semok === t.semok;
+        row.n++; r.n++; if (hit) { row.ok++; r.ok++; }
+        if (g.sure) { r.sure++; if (hit) r.sureOk++; }
+        if (!hit) { var k = g.semok + '>' + t.semok; r.pairs[k] = (r.pairs[k] || 0) + 1; }
+      });
+      r.months.push(row);
+    });
+    return r;
   }
 
   /** CSV (수식 주입 방지 포함) */
@@ -431,7 +460,7 @@
     semokInfo: semokInfo, semoks: semoks,
     calcSalary: calcSalary, calcSeverance: calcSeverance, calcCopay: calcCopay,
     cashbook: cashbook, sumBySemok: sumBySemok, monthlyBySemok: monthlyBySemok, settlement: settlement,
-    classify: classify, trainGuesser: trainGuesser, guessSemok: guessSemok, isCarry: isCarry, cashDelta: cashDelta, semokFromText: semokFromText, copayTypeFromText: copayTypeFromText, toCSV: toCSV, tableToObjects: tableToObjects, pick: pick, normDate: normDate, normTime: normTime,
+    classify: classify, trainGuesser: trainGuesser, guessSemok: guessSemok, backtestGuesser: backtestGuesser, isCarry: isCarry, cashDelta: cashDelta, semokFromText: semokFromText, copayTypeFromText: copayTypeFromText, toCSV: toCSV, tableToObjects: tableToObjects, pick: pick, normDate: normDate, normTime: normTime,
     ageFromRrn: ageFromRrn, maskRrn: maskRrn,
     floor10: floor10, num: num, won: won, pad: pad, sortTx: sortTx
   };
