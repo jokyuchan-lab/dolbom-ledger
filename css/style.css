@@ -125,3 +125,4 @@ dialog::backdrop{background:rgba(0,0,0,.4)}
 .sign{float:right;border-collapse:collapse;margin-bottom:6px}.sign th,.sign td{border:1px solid #999;padding:3px 8px;text-align:center}.sign td{height:40px;width:64px}.clear{clear:both}
 @media print{.no-print,.topbar,.navbar,.foot,.side,.srch,.bar{display:none!important}body{background:#fff}main{padding:0}.panel,.sec{border:0}}
 @media (max-width:900px){.with-side,.sal-wrap,.rp-wrap{flex-direction:column}.side,.sal-list,.sal-right,.rp-left{width:100%}.two-col{grid-template-columns:1fr}.dlg{min-width:0}}
+.guess{font-size:11px;color:#0a7d6e;margin-top:2px}.guess.weak{color:#b06a00}
