@@ -279,7 +279,8 @@
       if (rc && kind === 'in') tx.recipientId = rc.id;
       t.applied = true; t.bookTxId = tx.id; n++;
     });
-    U.commit(n + '건을 장부에 적용했습니다.');
+    var g = n ? runGuess() : 0;
+    U.commit(n + '건을 장부에 적용했습니다.' + (g ? ' 세목이 비어 있는 ' + g + '건에는 추천 세목을 붙였습니다.' : ''));
   });
   U.act('bk-del', function () {
     var ids = checked('bk-dl'); if (!ids.length) { U.toast('삭제할 거래를 체크해 주세요.'); return; }
@@ -934,8 +935,16 @@
         '<tr><th>세목 미정 거래</th><td class="r">' + open.length + '건</td><th>추천 붙음</th><td class="r">' + withG.length + '건 (확신 높음 ' + sure + ' / 확인 필요 ' + (withG.length - sure) + ')</td></tr>' +
         '<tr><th>실버원 세목과 비교된 거래</th><td class="r">' + done.length + '건</td><th>맞힌 비율</th><td class="r">' + (done.length ? Math.round(same.length / done.length * 1000) / 10 + '% (' + same.length + '건)' : '아직 없음') + '</td></tr>' +
         '</tbody></table>' +
-        '<div class="bar"><button class="btn btn-primary" data-act="gs-run">추천 다시 계산</button> ' +
+        '<div class="bar"><button class="btn btn-primary" data-act="gs-run">추천 다시 계산</button> <button class="btn btn-default" data-act="gs-test">정확도 시험</button> ' +
         '<select id="gsShow">' + U.opts([['diff', '다르게 추천한 거래'], ['open', '세목 미정 거래와 추천'], ['same', '맞힌 거래']], guessF.show) + '</select></div>';
+      if (guessF.test) {
+        var T = guessF.test;
+        h += '<h4>정확도 시험 (' + esc(T.at) + ')</h4><p class="hint">실버원이 정한 세목으로 시험했습니다. 각 달마다 그 달 이전 장부로만 배워서 그 달 세목을 맞혀 봤습니다. 실제로 쓰는 방식과 같습니다.</p>' +
+          '<table class="grid sum"><tbody><tr><th>시험한 거래</th><td class="r">' + T.n + '건</td><th>맞힘</th><td class="r">' + pct(T.ok, T.n) + '</td><th>확신 높음</th><td class="r">' + T.sure + '건 중 ' + pct(T.sureOk, T.sure) + ' 맞힘</td></tr></tbody></table>' +
+          '<table class="grid sum"><thead><tr><th>월</th>' + T.months.map(function (m) { return '<th>' + m.month.slice(2).replace('-', '.') + '</th>'; }).join('') + '</tr></thead><tbody><tr><th>맞힘</th>' + T.months.map(function (m) { return '<td class="r">' + pct(m.ok, m.n) + '</td>'; }).join('') + '</tr></tbody></table>' +
+          '<table class="grid sum"><thead><tr><th>자주 틀린 것: 추천</th><th>실버원 세목</th><th>건수</th></tr></thead><tbody>' +
+          Object.keys(T.pairs).sort(function (a, b) { return T.pairs[b] - T.pairs[a]; }).slice(0, 10).map(function (k) { var p = k.split('>'); return '<tr><td>' + esc(U.semokName(p[0])) + '</td><td>' + esc(U.semokName(p[1])) + '</td><td class="r">' + T.pairs[k] + '</td></tr>'; }).join('') + '</tbody></table>';
+      }
       if (guessF.show === 'open') {
         h += '<table class="grid"><thead><tr><th>거래일자</th><th>계좌</th><th>구분</th><th>금액</th><th>적요</th><th>추천 세목</th><th>확신</th></tr></thead><tbody>';
         if (!open.length) h += '<tr><td colspan="7" class="empty">세목 미정 거래가 없습니다.</td></tr>';
@@ -956,6 +965,15 @@
       return U.withSide('회계', h + '</tbody></table>');
     },
     after: function (root) { root.querySelector('#gsShow').addEventListener('change', function (e) { guessF.show = e.target.value; U.render(); }); }
+  });
+  function pct(a, b) { return b ? Math.round(a / b * 1000) / 10 + '%' : '-'; }
+  U.act('gs-test', function () {
+    U.toast('시험 중입니다. 몇 초 걸립니다.');
+    setTimeout(function () {
+      var y = new Date(); y.setFullYear(y.getFullYear() - 1);
+      var T = C.backtestGuesser(st().bookTx, y.toISOString().slice(0, 7));
+      T.at = U.today(); guessF.test = T; U.render();
+    }, 50);
   });
   U.act('gs-run', function () { var n = runGuess(); U.commit('세목 미정 거래 ' + n + '건에 추천 세목을 붙였습니다.'); });
 
