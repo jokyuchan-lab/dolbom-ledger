@@ -60,7 +60,7 @@
   function importLedger(rows) {
     var s = st(), added = 0, dup = 0, newBooks = 0;
     var keyOf = function (t, alias) { return t.date + '|' + alias + '|' + t.kind + '|' + num(t.amount) + '|' + (t.desc || ''); };
-    var existing = {}, rowsOf = {}, filled = 0;
+    var existing = {}, rowsOf = {}, filled = 0, addedRows = [], range = {};
     s.bookTx.forEach(function (t) { var b = s.bankbooks.find(function (x) { return x.id === t.bankbookId; }), k = keyOf(t, b ? b.alias : ''); existing[k] = (existing[k] || 0) + 1; (rowsOf[k] = rowsOf[k] || []).push(t); });
     var seenInFile = {};
     // 날짜순·파일 순서 유지
@@ -75,6 +75,8 @@
       if (bb.fromSilverone && r.date < bb.openingDate) bb.openingDate = r.date.slice(0, 8) + '01';
       var k = keyOf(r, bb.alias);
       seenInFile[k] = (seenInFile[k] || 0) + 1;
+      var rg = range[bb.id] || (range[bb.id] = { from: r.date, to: r.date });
+      if (r.date < rg.from) rg.from = r.date; if (r.date > rg.to) rg.to = r.date;
       if ((existing[k] || 0) >= seenInFile[k]) { // 같은 거래가 이미 있음
         dup++;
         // 실버원에서 나중에 세목을 정했으면 비어 있던 세목만 채운다 (추천했던 세목은 guess에 그대로 남아 비교에 쓰임)
@@ -84,12 +86,43 @@
       }
       var rc = r.recip ? s.recipients.find(function (x) { return x.name === r.recip; })
         : r.kind === 'in' ? s.recipients.find(function (x) { return x.name && x.name.length >= 2 && (r.desc || '').indexOf(x.name) >= 0; }) : null;
-      S.addBookTx({ date: r.date, kind: r.kind, amount: r.amount, desc: r.desc, bankbookId: bb.id, fund: C.FUNDS.indexOf(r.fund) >= 0 ? r.fund : (bb.fund || '수익사업'), srv: C.SERVICES.indexOf(r.srv) >= 0 ? r.srv : (bb.srv || ''), semok: r.semok, recipientId: rc ? rc.id : '', source: 'silverone' });
+      addedRows.push(S.addBookTx({ date: r.date, kind: r.kind, amount: r.amount, desc: r.desc, bankbookId: bb.id, fund: C.FUNDS.indexOf(r.fund) >= 0 ? r.fund : (bb.fund || '수익사업'), srv: C.SERVICES.indexOf(r.srv) >= 0 ? r.srv : (bb.srv || ''), semok: r.semok, recipientId: rc ? rc.id : '', source: 'silverone' }));
       added++;
     });
+    var replaced = replaceSplitRows(existing, rowsOf, seenInFile, addedRows, range);
     var learned = learnSimilarity();
     if (window.Acnt && window.Acnt.runGuess) window.Acnt.runGuess(); // 새로 배운 것으로 미정 거래 추천을 다시 붙임
-    return { added: added, dup: dup, newBooks: newBooks, learned: learned, filled: filled };
+    return { added: added, dup: dup, newBooks: newBooks, learned: learned, filled: filled, replaced: replaced };
+  }
+
+  // 실버원에서 한 줄을 둘(예: 본인부담금 + 식재료비)로 나눴으면, 앱에 남은 원래 줄은 지우고
+  // 그 줄에 붙어 있던 추천과 실버원 결과를 guessLog에 남겨 비교한다. 세목 없는 실버원 줄만 대상.
+  function replaceSplitRows(existing, rowsOf, seenInFile, addedRows, range) {
+    var s = st(), gone = [], n = 0;
+    Object.keys(rowsOf).forEach(function (k) {
+      var extra = rowsOf[k].length - (seenInFile[k] || 0); if (extra <= 0) return;
+      rowsOf[k].slice(seenInFile[k] || 0).forEach(function (t) {
+        var rg = range[t.bankbookId];
+        if (t.source !== 'silverone' || (t.semok && t.semok.charAt(0) !== '0') || !rg || t.date < rg.from || t.date > rg.to) return;
+        gone.push(t);
+      });
+    });
+    var taken = {};
+    gone.forEach(function (t) {
+      var cand = addedRows.filter(function (a) { return !taken[a.id] && a.date === t.date && a.bankbookId === t.bankbookId && a.kind === t.kind; });
+      var amt = num(t.amount), pick = null;
+      for (var i = 0; i < cand.length && !pick; i++) {
+        if (num(cand[i].amount) === amt) { pick = [cand[i]]; break; }
+        for (var j = i + 1; j < cand.length; j++) if (num(cand[i].amount) + num(cand[j].amount) === amt) { pick = [cand[i], cand[j]]; break; }
+      }
+      if (!pick) return;
+      pick.forEach(function (a) { taken[a.id] = 1; });
+      s.guessLog = s.guessLog || [];
+      s.guessLog.push({ date: t.date, amount: amt, desc: t.desc, guess: t.guess || null, actual: pick.map(function (a) { return { semok: a.semok || '', amount: num(a.amount) }; }), at: new Date().toISOString().slice(0, 10) });
+      s.bookTx = s.bookTx.filter(function (x) { return x !== t; });
+      n++;
+    });
+    return n;
   }
   // 지난 장부에서 "적요 → 세목"이 늘 같은 것을 유사세목 설정으로 만든다
   function learnSimilarity() {
@@ -190,6 +223,23 @@
     }
     if (U.route() !== 'company/import') location.hash = '#company/import'; else U.render();
     try { e.source.postMessage({ type: 'silverone-import-ack', got: got }, e.origin); } catch (err) { /* 무시 */ }
+  });
+  // ---------- 케어포 수납대장(7-8) 넘겨받기 ----------
+  // 케어포 창에서 이 창을 열고 { type:'carefor-pay', id, from, to, rows:[{date,name,total,copay,meal}] } 를 보낸다.
+  // 이름·금액만 받는다. 같은 기간의 이전 자료는 새 자료로 바꾼다.
+  var lastPayId = null;
+  window.addEventListener('message', function (e) {
+    if (!/^https:\/\/dn\.carefor\.co\.kr$/.test(e.origin)) return;
+    var d = e.data; if (!d || d.type !== 'carefor-pay' || !Array.isArray(d.rows)) return;
+    if (d.id && d.id === lastPayId) { try { e.source.postMessage({ type: 'carefor-pay-ack', got: 'again' }, e.origin); } catch (err) { /* 무시 */ } return; }
+    lastPayId = d.id;
+    var s = st(), from = C.normDate(d.from), to = C.normDate(d.to);
+    var rows = d.rows.map(function (r) { return { date: C.normDate(String(r.date).replace(/\./g, '-')), name: String(r.name || '').trim(), total: num(r.total), copay: num(r.copay), meal: num(r.meal) }; })
+      .filter(function (r) { return r.date && r.total && r.name; });
+    s.careforPay = (s.careforPay || []).filter(function (p) { return !(from && to && p.date >= from && p.date <= to); }).concat(rows);
+    var g = window.Acnt && window.Acnt.runGuess ? window.Acnt.runGuess() : 0;
+    S.save(); U.toast('케어포 수납대장 ' + rows.length + '줄을 받았습니다.'); U.render();
+    try { e.source.postMessage({ type: 'carefor-pay-ack', got: rows.length, guessed: g }, e.origin); } catch (err) { /* 무시 */ }
   });
   function importBankbooks(rows) {
     var s = st(), n = 0;
@@ -305,7 +355,7 @@
       if (p.type === 'similarity') msg.push('유사세목 낱말 ' + importSimilarity(p.rows) + '개 추가');
       if (p.type === 'recipient') { var r = importPeople(st().recipients, p.rows); msg.push('수급자 ' + r.added + '명 추가' + (r.updated ? ', ' + r.updated + '명은 이미 있어 빈 칸만 채움' : '')); }
       if (p.type === 'employee') { var e = importPeople(st().employees, p.rows); msg.push('직원 ' + e.added + '명 추가' + (e.updated ? ', ' + e.updated + '명은 이미 있어 빈 칸만 채움' : '')); }
-      if (p.type === 'ledger') { var l = importLedger(p.rows); msg.push('장부 ' + l.added + '건 추가' + (l.dup ? ' (이미 있는 ' + l.dup + '건 건너뜀)' : '') + (l.newBooks ? ', 계좌 ' + l.newBooks + '개 만듦' : '') + (l.filled ? ', 실버원에서 새로 정한 세목 ' + l.filled + '건 반영 → [회계 > 세목 추천·비교]에서 확인' : '') + (l.learned ? ', 유사세목 ' + l.learned + '개 배움' : '')); }
+      if (p.type === 'ledger') { var l = importLedger(p.rows); msg.push('장부 ' + l.added + '건 추가' + (l.dup ? ' (이미 있는 ' + l.dup + '건 건너뜀)' : '') + (l.newBooks ? ', 계좌 ' + l.newBooks + '개 만듦' : '') + (l.filled ? ', 실버원에서 새로 정한 세목 ' + l.filled + '건 반영 → [회계 > 세목 추천·비교]에서 확인' : '') + (l.replaced ? ', 실버원에서 나눈 입금 ' + l.replaced + '건 반영' : '') + (l.learned ? ', 유사세목 ' + l.learned + '개 배움' : '')); }
     });
     pending = pending.filter(function (p) { return ok.indexOf(p) < 0; });
     S.save(); U.render();

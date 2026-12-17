@@ -180,3 +180,22 @@ test('세목 추천 시험: 각 달 이전 장부로만 배워 맞혀 본다', (
   assert.equal(r.n, 4);
   assert.equal(r.ok, 4);
 });
+
+test('케어포 수납대장: 금액·이름이 맞는 입금을 본인부담금 + 식재료비로 나눈다', () => {
+  const pays = [
+    { date: '2026.12.14', name: '홍길동', total: 330030, copay: 217530, meal: 112500 },
+    { date: '2026.12.14', name: '김영희', total: 31500, copay: 0, meal: 31500 }
+  ];
+  const f = C.findPay({ kind: 'in', date: '2026-12-10', amount: 330030, desc: '홍길동' }, pays);
+  assert.equal(f.pay.name, '홍길동');
+  assert.ok(f.named);
+  assert.deepEqual(C.paySplit(f.pay), [{ semok: '401010201', amount: 217530 }, { semok: '401010301', amount: 112500 }]);
+  assert.deepEqual(C.paySplit(pays[1]), [{ semok: '401010301', amount: 31500 }]);
+  assert.equal(C.findPay({ kind: 'in', date: '2026-12-10', amount: 1, desc: '홍길동' }, pays), null);
+  assert.equal(C.findPay({ kind: 'out', date: '2026-12-10', amount: 330030, desc: '홍길동' }, pays), null);
+  const hist = [
+    { kind: 'in', date: '2026-12-10', bankbookId: 'b', desc: '홍길동 본인부담금', amount: 217530, semok: '401010201' },
+    { kind: 'in', date: '2026-12-10', bankbookId: 'b', desc: '홍길동 식재료비', amount: 112500, semok: '401010301' }
+  ];
+  assert.deepEqual(C.backtestPaySplit(hist, pays), { n: 1, found: 1, same: 1 });
+});
