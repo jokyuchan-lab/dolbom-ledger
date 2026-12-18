@@ -167,7 +167,7 @@
       var und = !t.semok || t.semok.charAt(0) === '0';
       h += '<tr data-id="' + t.id + '"' + (lock ? ' class="locked"' : '') + '><td class="c"><input type="checkbox" class="bo-ck" value="' + t.id + '"></td><td class="c nowrap">' + t.date + '</td>' +
         '<td class="c b ' + t.kind + '">' + (t.kind === 'in' ? '수입' : '지출') + (num(t.amount) < 0 ? '<br><small>반납</small>' : '') + '</td>' +
-        '<td><select class="bo-f semok' + (und ? ' undecided' : '') + '" data-k="semok"' + lock + '>' + U.semokOpts(t.kind, t.semok || '0' + t.kind) + '</select>' + (und && t.guess ? '<div class="guess' + (t.guess.sure ? '' : ' weak') + '">추천: ' + esc(U.semokName(t.guess.semok)) + (t.guess.sure ? '' : ' (확인 필요)') + '</div>' : '') + '</td>' +
+        '<td><select class="bo-f semok' + (und ? ' undecided' : '') + '" data-k="semok"' + lock + '>' + U.semokOpts(t.kind, t.semok || '0' + t.kind) + '</select>' + (und && t.guess ? '<div class="guess' + (t.guess.sure ? '' : ' weak') + '">추천: ' + esc(guessText(t.guess)) + (t.guess.sure ? '' : ' (확인 필요)') + '</div>' : '') + '</td>' +
         '<td><input class="bo-f" data-k="desc" value="' + esc(t.desc) + '"' + lock + '></td>' +
         '<td><select class="bo-f w90" data-k="recipientId"' + lock + '>' + U.opts(recOpts, t.recipientId, '이름') + '</select></td>' +
         '<td class="r in">' + (t.kind === 'in' ? won(t.amount) : '') + '</td><td class="r out">' + (t.kind === 'out' ? won(t.amount) : '') + '</td><td class="r">' + (balMap[t.id] !== undefined ? won(balMap[t.id]) : '') + '</td>' +
@@ -908,13 +908,33 @@
   // =====================================================
   var guessF = { show: 'diff' };
   function runGuess() {
-    var s = st(), model = C.trainGuesser(s.bookTx), n = 0, today = U.today();
+    var s = st(), model = C.trainGuesser(s.bookTx), n = 0, today = U.today(), pays = s.careforPay || [], used = {};
+    // 이미 세목이 정해진 입금이 쓴 수납대장 줄은 빼고 맞춘다
     s.bookTx.forEach(function (t) {
       if (t.semok && t.semok.charAt(0) !== '0') return;
+      // 1) 케어포 수납대장에 같은 금액·이름이 있으면 본인부담금 + 식재료비로 나눔
+      var f = t.kind === 'in' ? C.findPay(t, pays, used) : null;
+      if (f) {
+        used[f.i] = 1;
+        var sp = C.paySplit(f.pay);
+        t.guess = { semok: sp[0].semok, split: sp.length > 1 ? sp : null, conf: 1, sure: f.named, by: 'carefor', at: today }; n++;
+        return;
+      }
+      // 2) 아니면 지난 장부로 배운 추천
       var g = C.guessSemok(model, t); if (!g) return;
       t.guess = { semok: g.semok, conf: g.conf, sure: g.sure, at: today }; n++;
     });
     return n;
+  }
+  function guessText(g) {
+    if (!g) return '';
+    if (g.split) return g.split.map(function (x) { return U.semokName(x.semok) + ' ' + won(x.amount); }).join(' + ') + ' (케어포)';
+    return U.semokName(g.semok) + (g.by === 'carefor' ? ' (케어포)' : '');
+  }
+  function sameSplit(g, actual) {
+    var want = (g.split || [{ semok: g.semok }]).map(function (x) { return x.semok + (g.split ? ':' + x.amount : ''); }).sort().join('|');
+    var got = actual.map(function (x) { return x.semok + (g.split ? ':' + x.amount : ''); }).sort().join('|');
+    return want === got;
   }
   function guessRow(t, extra) {
     var b = st().bankbooks.find(function (x) { return x.id === t.bankbookId; }) || {};
@@ -934,12 +954,18 @@
         '<table class="grid sum"><tbody>' +
         '<tr><th>세목 미정 거래</th><td class="r">' + open.length + '건</td><th>추천 붙음</th><td class="r">' + withG.length + '건 (확신 높음 ' + sure + ' / 확인 필요 ' + (withG.length - sure) + ')</td></tr>' +
         '<tr><th>실버원 세목과 비교된 거래</th><td class="r">' + done.length + '건</td><th>맞힌 비율</th><td class="r">' + (done.length ? Math.round(same.length / done.length * 1000) / 10 + '% (' + same.length + '건)' : '아직 없음') + '</td></tr>' +
+        (function () {
+          var log = st().guessLog || [], ok = log.filter(function (x) { return x.guess && sameSplit(x.guess, x.actual); }).length;
+          return '<tr><th>케어포 수납대장 자료</th><td class="r">' + (st().careforPay || []).length + '줄</td><th>나눈 입금 비교</th><td class="r">' + (log.length ? log.length + '건 중 ' + ok + '건 일치' : '아직 없음') + '</td></tr>';
+        })() +
         '</tbody></table>' +
+        '<p class="hint">케어포 수납대장(7-8)에 같은 금액·이름이 있는 입금은 <b>본인부담금 + 식재료비</b>로 나누는 추천이 붙습니다. 실버원과 함께 쓰는 동안에는 실제로 나누지 않고 추천만 보여 줍니다.</p>' +
         '<div class="bar"><button class="btn btn-primary" data-act="gs-run">추천 다시 계산</button> <button class="btn btn-default" data-act="gs-test">정확도 시험</button> ' +
         '<select id="gsShow">' + U.opts([['diff', '다르게 추천한 거래'], ['open', '세목 미정 거래와 추천'], ['same', '맞힌 거래']], guessF.show) + '</select></div>';
       if (guessF.test) {
         var T = guessF.test;
         h += '<h4>정확도 시험 (' + esc(T.at) + ')</h4><p class="hint">실버원이 정한 세목으로 시험했습니다. 각 달마다 그 달 이전 장부로만 배워서 그 달 세목을 맞혀 봤습니다. 실제로 쓰는 방식과 같습니다.</p>' +
+          (T.pay ? '<p class="hint">케어포 수납대장으로 입금 나누기: 실버원이 나눠 둔 입금 ' + T.pay.n + '건 중 수납대장에서 찾은 것 ' + T.pay.found + '건, 금액까지 같게 나뉜 것 ' + T.pay.same + '건 (' + pct(T.pay.same, T.pay.n) + ')</p>' : '') +
           '<table class="grid sum"><tbody><tr><th>시험한 거래</th><td class="r">' + T.n + '건</td><th>맞힘</th><td class="r">' + pct(T.ok, T.n) + '</td><th>확신 높음</th><td class="r">' + T.sure + '건 중 ' + pct(T.sureOk, T.sure) + ' 맞힘</td></tr></tbody></table>' +
           '<table class="grid sum"><thead><tr><th>월</th>' + T.months.map(function (m) { return '<th>' + m.month.slice(2).replace('-', '.') + '</th>'; }).join('') + '</tr></thead><tbody><tr><th>맞힘</th>' + T.months.map(function (m) { return '<td class="r">' + pct(m.ok, m.n) + '</td>'; }).join('') + '</tr></tbody></table>' +
           '<table class="grid sum"><thead><tr><th>자주 틀린 것: 추천</th><th>실버원 세목</th><th>건수</th></tr></thead><tbody>' +
@@ -958,6 +984,11 @@
           h += '<table class="grid sum"><thead><tr><th>내 추천</th><th>정해진 세목</th><th>건수</th></tr></thead><tbody>' +
             Object.keys(pairs).sort(function (a, b) { return pairs[b] - pairs[a]; }).map(function (k) { var p = k.split('>'); return '<tr><td>' + esc(U.semokName(p[0])) + '</td><td>' + esc(U.semokName(p[1])) + '</td><td class="r">' + pairs[k] + '</td></tr>'; }).join('') + '</tbody></table>';
         }
+        var logL = (st().guessLog || []).filter(function (x) { return x.guess && (guessF.show === 'same') === sameSplit(x.guess, x.actual); });
+        if (logL.length) {
+          h += '<h4>나눠진 입금 (' + logL.length + '건)</h4><table class="grid"><thead><tr><th>거래일자</th><th>금액</th><th>적요</th><th>내 추천</th><th>실버원</th></tr></thead><tbody>' +
+            logL.map(function (x) { return '<tr><td class="c">' + x.date + '</td><td class="r">' + won(x.amount) + '</td><td>' + esc(x.desc) + '</td><td>' + esc(guessText(x.guess)) + '</td><td>' + esc(x.actual.map(function (a) { return U.semokName(a.semok) + ' ' + won(a.amount); }).join(' + ')) + '</td></tr>'; }).join('') + '</tbody></table>';
+        }
         h += '<table class="grid"><thead><tr><th>거래일자</th><th>계좌</th><th>구분</th><th>금액</th><th>적요</th><th>내 추천</th><th>정해진 세목</th></tr></thead><tbody>';
         if (!list.length) h += '<tr><td colspan="7" class="empty">' + (done.length ? '해당 거래가 없습니다.' : '아직 비교할 거래가 없습니다. 실버원에서 세목이 정해지면 [실버원 자료 가져오기]로 장부를 다시 가져오세요.') + '</td></tr>';
         C.sortTx(list).forEach(function (t) { h += guessRow(t, '<td>' + esc(U.semokName(t.guess.semok)) + (t.guess.sure ? '' : ' <small>(확인 필요)</small>') + '</td><td>' + esc(U.semokName(t.semok)) + '</td>'); });
@@ -972,6 +1003,7 @@
     setTimeout(function () {
       var y = new Date(); y.setFullYear(y.getFullYear() - 1);
       var T = C.backtestGuesser(st().bookTx, y.toISOString().slice(0, 7));
+      T.pay = (st().careforPay || []).length ? C.backtestPaySplit(st().bookTx, st().careforPay) : null;
       T.at = U.today(); guessF.test = T; U.render();
     }, 50);
   });

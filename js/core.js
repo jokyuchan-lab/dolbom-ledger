@@ -378,6 +378,55 @@
     return r;
   }
 
+
+  /* ---------- 케어포 수납대장으로 입금 나누기 ----------
+   * 수납대장 한 줄 = { date, name, total, copay(급여 본인부담금), meal(비급여 식사·간식) }
+   * 통장 입금(금액 = total, 적요에 이름)을 찾아 본인부담금 + 식재료비로 나눈다. */
+  var SEMOK_COPAY = '401010201', SEMOK_MEAL = '401010301';
+  function dayNum(d) { return Math.round(Date.parse(String(d).slice(0, 10).replace(/\./g, '-')) / 864e5); }
+  function findPay(tx, pays, used) {
+    if (!tx || tx.kind !== 'in') return null;
+    var amt = num(tx.amount), d = dayNum(tx.date), desc = String(tx.desc || ''), best = null, bestScore = -1;
+    (pays || []).forEach(function (p, i) {
+      if ((used && used[i]) || num(p.total) !== amt || !amt) return;
+      var gap = Math.abs(dayNum(p.date) - d); if (gap > 45) return;
+      var named = p.name && p.name.length >= 2 && desc.indexOf(p.name) >= 0;
+      var score = (named ? 100 : 0) - gap;
+      if (score > bestScore) { bestScore = score; best = { i: i, pay: p, named: named }; }
+    });
+    return best;
+  }
+  function paySplit(p) {
+    var out = [];
+    if (num(p.copay)) out.push({ semok: SEMOK_COPAY, amount: num(p.copay) });
+    if (num(p.meal)) out.push({ semok: SEMOK_MEAL, amount: num(p.meal) });
+    return out;
+  }
+  /**
+   * 지난 장부로 시험: 실버원이 "이름 본인부담금" + "이름 식재료비"로 나눈 입금을 다시 합쳐서,
+   * 수납대장으로 나눴을 때 같은 금액이 나오는지 본다. → { n, found, same }
+   */
+  function backtestPaySplit(txs, pays) {
+    var groups = {};
+    (txs || []).forEach(function (t) {
+      if (t.kind !== 'in' || (t.semok !== SEMOK_COPAY && t.semok !== SEMOK_MEAL)) return;
+      var who = String(t.desc || '').replace(/본인부담금|식재료비|식비|[\s\-()0-9]/g, '');
+      var k = t.date + '|' + t.bankbookId + '|' + who, g = groups[k] || (groups[k] = { date: t.date, desc: who, c: 0, m: 0 });
+      if (t.semok === SEMOK_COPAY) g.c += num(t.amount); else g.m += num(t.amount);
+    });
+    var r = { n: 0, found: 0, same: 0 }, used = {};
+    var ds = (pays || []).map(function (p) { return dayNum(p.date); }).filter(function (x) { return !isNaN(x); });
+    var lo = ds.length ? Math.min.apply(null, ds) - 15 : 0, hi = ds.length ? Math.max.apply(null, ds) : -1;
+    Object.keys(groups).forEach(function (k) {
+      var g = groups[k], gd = dayNum(g.date); if (gd < lo || gd > hi) return;
+      r.n++;
+      var f = findPay({ kind: 'in', amount: g.c + g.m, date: g.date, desc: g.desc }, pays, used); if (!f) return;
+      used[f.i] = 1; r.found++;
+      if (num(f.pay.copay) === g.c && num(f.pay.meal) === g.m) r.same++;
+    });
+    return r;
+  }
+
   /** CSV (수식 주입 방지 포함) */
   function toCSV(rows) {
     return rows.map(function (r) {
@@ -460,7 +509,7 @@
     semokInfo: semokInfo, semoks: semoks,
     calcSalary: calcSalary, calcSeverance: calcSeverance, calcCopay: calcCopay,
     cashbook: cashbook, sumBySemok: sumBySemok, monthlyBySemok: monthlyBySemok, settlement: settlement,
-    classify: classify, trainGuesser: trainGuesser, guessSemok: guessSemok, backtestGuesser: backtestGuesser, isCarry: isCarry, cashDelta: cashDelta, semokFromText: semokFromText, copayTypeFromText: copayTypeFromText, toCSV: toCSV, tableToObjects: tableToObjects, pick: pick, normDate: normDate, normTime: normTime,
+    classify: classify, trainGuesser: trainGuesser, guessSemok: guessSemok, backtestGuesser: backtestGuesser, findPay: findPay, paySplit: paySplit, backtestPaySplit: backtestPaySplit, isCarry: isCarry, cashDelta: cashDelta, semokFromText: semokFromText, copayTypeFromText: copayTypeFromText, toCSV: toCSV, tableToObjects: tableToObjects, pick: pick, normDate: normDate, normTime: normTime,
     ageFromRrn: ageFromRrn, maskRrn: maskRrn,
     floor10: floor10, num: num, won: won, pad: pad, sortTx: sortTx
   };
