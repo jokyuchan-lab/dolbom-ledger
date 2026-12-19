@@ -381,6 +381,29 @@
   }
 
 
+  /* ---------- 통장 사이 이체 ----------
+   * 한 통장에서 나가고 같은 날 다른 통장으로 같은 금액이 들어오면 우리 돈을 옮긴 것(자금이체)이라 수입도 지출도 아니다.
+   * 케어포 재무회계는 이런 거래를 [이체내역]으로 따로 빼고, 희망이음 결의서에도 넣지 않는다(2026 희망이음 지출 1,608줄에 자금이체 0줄). */
+  var SEMOK_TR_IN = '412000001', SEMOK_TR_OUT = '511000001';
+  function isTransferSemok(code) { return code === SEMOK_TR_IN || code === SEMOK_TR_OUT; }
+  function openSemok(t) { return !t.semok || t.semok.charAt(0) === '0'; }
+  /** → [{ out, in }] 같은 날·같은 금액·다른 통장, 세목이 비었거나 자금이체인 거래끼리 하나씩 짝짓는다 */
+  function findTransfers(txs) {
+    var ins = {}, used = {}, pairs = [];
+    (txs || []).forEach(function (t, i) {
+      if (t && t.kind === 'in' && num(t.amount) && (openSemok(t) || t.semok === SEMOK_TR_IN)) (ins[t.date + '|' + num(t.amount)] = ins[t.date + '|' + num(t.amount)] || []).push(i);
+    });
+    (txs || []).forEach(function (o) {
+      if (!o || o.kind !== 'out' || !num(o.amount) || !(openSemok(o) || o.semok === SEMOK_TR_OUT)) return;
+      var c = (ins[o.date + '|' + num(o.amount)] || []).filter(function (i) { return !used[i] && txs[i].bankbookId !== o.bankbookId; });
+      if (!c.length) return;
+      used[c[0]] = 1; pairs.push({ out: o, in: txs[c[0]] });
+    });
+    return pairs;
+  }
+  // 이체로 본 거래(세목 자금이체 또는 이체 추천)
+  function isTransfer(t) { return isTransferSemok(t.semok) || (openSemok(t) && t.guess && t.guess.by === 'transfer'); }
+
   /* ---------- 희망이음 결의서 입력표 ----------
    * 희망이음(사회서비스정보시스템)에는 하루 거래를 [날짜 × 통장(사업) × 수입/지출]마다 결의서 한 장으로 묶어 넣는다.
    * 2026년 희망이음 결의서와 앱 장부를 맞춰 보니 이 묶음이 그대로 같았다(예: 10/30 지출 11줄 6,253,500원).
@@ -394,7 +417,7 @@
   function hopeVouchers(txs, from, to) {
     var map = {}, list = [];
     sortTx((txs || []).filter(function (t) {
-      return t && t.date >= (from || '') && t.date <= (to || '9999') && num(t.amount) && !isCarry(t);
+      return t && t.date >= (from || '') && t.date <= (to || '9999') && num(t.amount) && !isCarry(t) && !isTransfer(t);
     })).forEach(function (t) {
       var k = hopeKey(t), v = map[k];
       if (!v) { v = map[k] = { key: k, date: t.date, bankbookId: t.bankbookId || '', kind: t.kind === 'in' ? 'in' : 'out', lines: [], total: 0 }; list.push(v); }
@@ -606,7 +629,7 @@
     semokInfo: semokInfo, semoks: semoks,
     calcSalary: calcSalary, calcSeverance: calcSeverance, calcCopay: calcCopay,
     cashbook: cashbook, sumBySemok: sumBySemok, monthlyBySemok: monthlyBySemok, settlement: settlement,
-    classify: classify, trainGuesser: trainGuesser, guessSemok: guessSemok, hopeKey: hopeKey, hopeVouchers: hopeVouchers, trainHope: trainHope, guessHope: guessHope, matchHope: matchHope, backtestHope: backtestHope, HOPE_CONTRA_BASE: HOPE_CONTRA_BASE, backtestGuesser: backtestGuesser, findPay: findPay, paySplit: paySplit, backtestPaySplit: backtestPaySplit, isCarry: isCarry, cashDelta: cashDelta, semokFromText: semokFromText, copayTypeFromText: copayTypeFromText, toCSV: toCSV, tableToObjects: tableToObjects, pick: pick, normDate: normDate, normTime: normTime,
+    classify: classify, trainGuesser: trainGuesser, guessSemok: guessSemok, hopeKey: hopeKey, findTransfers: findTransfers, isTransfer: isTransfer, SEMOK_TR_IN: SEMOK_TR_IN, SEMOK_TR_OUT: SEMOK_TR_OUT, hopeVouchers: hopeVouchers, trainHope: trainHope, guessHope: guessHope, matchHope: matchHope, backtestHope: backtestHope, HOPE_CONTRA_BASE: HOPE_CONTRA_BASE, backtestGuesser: backtestGuesser, findPay: findPay, paySplit: paySplit, backtestPaySplit: backtestPaySplit, isCarry: isCarry, cashDelta: cashDelta, semokFromText: semokFromText, copayTypeFromText: copayTypeFromText, toCSV: toCSV, tableToObjects: tableToObjects, pick: pick, normDate: normDate, normTime: normTime,
     ageFromRrn: ageFromRrn, maskRrn: maskRrn,
     floor10: floor10, num: num, won: won, pad: pad, sortTx: sortTx
   };
