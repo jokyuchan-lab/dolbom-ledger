@@ -56,9 +56,12 @@
     catch (e) { console.error(e); state = blank(); }
     return state;
   }
+  var listeners = [];
+  function onSave(fn) { listeners.push(fn); }
   function save() {
     try { root.localStorage.setItem(KEY, JSON.stringify(state)); }
     catch (e) { alert('저장 공간이 부족합니다. [업체 정보 > 백업]으로 자료를 내려받은 뒤 오래된 업로드 자료를 지워 주세요.'); throw e; }
+    listeners.forEach(function (fn) { try { fn(); } catch (e) { console.error(e); } });
   }
   function get() { return state; }
   function replace(s) { state = migrate(s); save(); }
@@ -74,5 +77,5 @@
   }
   function byId(list, id) { return (state[list] || []).find(function (x) { return x.id === id; }); }
 
-  root.Store = { load: load, save: save, get: get, replace: replace, reset: reset, uid: uid, blank: blank, addBookTx: addBookTx, removeBookTxBySource: removeBookTxBySource, byId: byId, nextSeq: nextSeq, KEY: KEY };
+  root.Store = { load: load, save: save, get: get, replace: replace, reset: reset, uid: uid, blank: blank, addBookTx: addBookTx, removeBookTxBySource: removeBookTxBySource, byId: byId, nextSeq: nextSeq, onSave: onSave, KEY: KEY };
 })(this);
