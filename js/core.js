@@ -388,6 +388,8 @@
   var HOPE_CONTRA_BASE = '장기요양급여수입(인건비비율 반영)';
   // 희망이음 2026 지출 1,608줄에서 세목마다 가장 많이 쓰인 상대계정
   var HOPE_CONTRA = { '503010101': '식재료비수입', '503010201': '본인부담금수입', '503030101': '본인부담금수입', '503010401': '기타비급여수입', '501020301': '본인부담금수입' };
+  // 희망이음 세목 이름이 앱(실버원)과 다른 것
+  var HOPE_NAME = { '503010101': '생계비(이용자)', '501030301': '공공요금 및 각종 세금공과금' };
   function hopeKey(t) { return t.date + '|' + (t.bankbookId || '') + '|' + (t.kind === 'in' ? 'in' : 'out'); }
   function hopeVouchers(txs, from, to) {
     var map = {}, list = [];
@@ -405,10 +407,16 @@
   }
   function hopeLabel(t) { return t.kind === 'out' && t.hope && t.hope.semok ? t.hope.semok + '|' + (t.hope.contra || '') : ''; }
   // 앱 세목마다 따로 배운다 (앱 세목은 이미 정해진 것이라 그 안에서만 고른다)
+  // 상대계정은 쓰는 방식이 바뀐다(2026-08부터 수용비·기관운영비 등을 장기요양급여 → 본인부담금으로).
+  // 그래서 세목마다 가장 최근 석 달 치로 배운다. 석 달 안에 없으면 전부로.
   function trainHope(txs) {
-    var by = {}, model = {};
-    (txs || []).forEach(function (t) { if (hopeLabel(t)) (by[t.semok] = by[t.semok] || []).push(t); });
-    Object.keys(by).forEach(function (code) { model[code] = trainGuesser(by[code], hopeLabel); });
+    var by = {}, model = {}, last = '';
+    (txs || []).forEach(function (t) { if (hopeLabel(t)) { (by[t.semok] = by[t.semok] || []).push(t); if (t.date > last) last = t.date; } });
+    var from = last ? dayNum(last) - 92 : 0;
+    Object.keys(by).forEach(function (code) {
+      var recent = by[code].filter(function (t) { return dayNum(t.date) >= from; });
+      model[code] = trainGuesser(recent.length ? recent : by[code], hopeLabel);
+    });
     return model;
   }
   /** 한 줄의 희망이음 값 → { semok(희망이음 세목 이름), contra(상대계정), by: 'ssis'|'learn'|'base', sure } */
@@ -418,8 +426,8 @@
     if (t.kind === 'in') return { semok: name, contra: '', by: 'base', sure: true };
     if (t.hope && t.hope.semok) return { semok: t.hope.semok, contra: t.hope.contra || '', by: 'ssis', sure: true };
     var g = model && model[t.semok] ? guessSemok(model[t.semok], t) : null;
-    if (g) { var p = g.semok.split('|'); return { semok: p[0], contra: p[1], by: 'learn', sure: g.conf >= 0.9 }; }
-    return { semok: name, contra: HOPE_CONTRA[t.semok] || HOPE_CONTRA_BASE, by: 'base', sure: false };
+    if (g) { var p = g.semok.split('|'); return { semok: p[0], contra: p[1], by: 'learn', sure: g.conf >= 0.99 }; }
+    return { semok: HOPE_NAME[t.semok] || name, contra: HOPE_CONTRA[t.semok] || HOPE_CONTRA_BASE, by: 'base', sure: false };
   }
   function hopeStem(s) { return String(s || '').replace(/\(.*$/, '').replace(/\s+/g, ''); }
   /**

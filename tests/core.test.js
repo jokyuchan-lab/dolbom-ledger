@@ -235,5 +235,5 @@ test('희망이음 지출과 장부 맞추기 → 세목·상대계정 배우기
   assert.equal(C.guessHope({}, { kind: 'in', semok: '401010201' }).contra, '');
   const r = C.backtestHope(tx, '');
   assert.equal(r.n, 6); // 8월은 배운 게 없어 기본값으로 맞혀 봄
-  assert.equal(r.both, 4);
+  assert.equal(r.both, 5); // 8월 이용자 식재료비는 기본값(생계비(이용자))으로도 맞음
 });
