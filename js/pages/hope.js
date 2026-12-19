@@ -71,6 +71,7 @@
       var s = st(), vs = build();
       var shown = vs.filter(function (v) { return F.show === 'all' || (F.show === 'todo' ? !v.done : v.open || v.weak); });
       var lines = 0, open = 0, weak = 0, done = 0, outN = 0, sync = s.hopeSync;
+      var trN = s.bookTx.filter(function (t) { return t.date.slice(0, 7) === F.month && (!F.bb || t.bankbookId === F.bb) && C.isTransfer(t); }).length;
       vs.forEach(function (v) { lines += v.lines.length; open += v.open; weak += v.weak; if (v.done) done++; if (v.kind === 'out') outN++; });
       var h = U.title('희망이음 입력표') +
         '<div class="panel notice no-print"><div class="panel-h">쓰는 법</div><ol>' +
@@ -83,6 +84,7 @@
         '<button class="btn btn-primary" data-act="hp-print">인쇄</button> <button class="btn btn-default" data-act="hp-csv">엑셀(CSV)</button> <button class="btn btn-default" data-act="hp-test">정확도 시험</button></div>' +
         '<table class="grid sum"><tbody><tr><th>결의서</th><td class="r">' + vs.length + '장 (지출 ' + outN + ' / 수입 ' + (vs.length - outN) + ')</td><th>줄</th><td class="r">' + lines + '줄</td>' +
         '<th>입력함</th><td class="r">' + done + '장</td><th>세목 미정</th><td class="r">' + open + '줄</td><th>확인할 칸</th><td class="r">' + weak + '줄</td></tr></tbody></table>' +
+        (trN ? '<p class="hint">통장 사이 이체 ' + trN + '줄은 우리 돈을 옮긴 것이라 희망이음 결의서에 넣지 않아 뺐습니다.</p>' : '') +
         '<p class="hint no-print">희망이음 자료로 배운 지출: ' + (sync ? sync.matched + '줄 (' + esc(sync.from) + ' ~ ' + esc(sync.to) + ', ' + esc(sync.at) + ' 가져옴)' : '아직 없음. Claude가 희망이음 [세출계정대 세입내역]을 읽어 넣어 줍니다.') + '</p>';
       if (hpTest) h += '<p class="hint no-print">정확도 시험(' + esc(hpTest.at) + '): 희망이음과 맞춘 지출 ' + hpTest.n + '줄을 한 달씩 맞혀 보니 세목 ' + pct(hpTest.semok, hpTest.n) + ', 상대계정 ' + pct(hpTest.contra, hpTest.n) + ', 둘 다 ' + pct(hpTest.both, hpTest.n) + ' 맞음. 주황색이 아닌 칸은 ' + pct(hpTest.sureOk, hpTest.sure) + ' 맞음.</p>';
       if (!shown.length) h += '<p class="hint" style="padding:24px;text-align:center">' + (vs.length ? '해당하는 결의서가 없습니다.' : esc(F.month) + ' 장부가 없습니다.') + '</p>';

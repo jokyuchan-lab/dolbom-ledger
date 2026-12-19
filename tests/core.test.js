@@ -237,3 +237,19 @@ test('희망이음 지출과 장부 맞추기 → 세목·상대계정 배우기
   assert.equal(r.n, 6); // 8월은 배운 게 없어 기본값으로 맞혀 봄
   assert.equal(r.both, 5); // 8월 이용자 식재료비는 기본값(생계비(이용자))으로도 맞음
 });
+
+test('통장 사이 이체: 같은 날 같은 금액, 다른 통장끼리 짝짓고 희망이음 입력표에서 뺀다', () => {
+  const tx = [
+    { id: 1, date: '2026-11-24', kind: 'out', bankbookId: 'a', amount: 350200 },
+    { id: 2, date: '2026-11-24', kind: 'in', bankbookId: 'b', amount: 350200 },
+    { id: 3, date: '2026-11-24', kind: 'in', bankbookId: 'a', amount: 350200 }, // 같은 통장은 이체 아님
+    { id: 4, date: '2026-11-24', kind: 'out', bankbookId: 'a', amount: 5000, semok: '501030201' }, // 세목 정해진 지출은 안 봄
+    { id: 5, date: '2026-11-24', kind: 'in', bankbookId: 'b', amount: 5000 }
+  ];
+  const p = C.findTransfers(tx);
+  assert.deepEqual(p.map(x => [x.out.id, x.in.id]), [[1, 2]]);
+  tx[0].semok = C.SEMOK_TR_OUT; tx[1].guess = { semok: C.SEMOK_TR_IN, by: 'transfer' };
+  assert.ok(C.isTransfer(tx[0]) && C.isTransfer(tx[1]) && !C.isTransfer(tx[2]));
+  const v = C.hopeVouchers(tx, '2026-11-01', '2026-11-30');
+  assert.deepEqual(v.map(x => x.lines.map(t => t.id)), [[4], [3], [5]]);
+});

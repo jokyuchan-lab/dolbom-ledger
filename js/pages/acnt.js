@@ -909,9 +909,20 @@
   var guessF = { show: 'diff' };
   function runGuess() {
     var s = st(), model = C.trainGuesser(s.bookTx), n = 0, today = U.today(), pays = s.careforPay || [], used = {};
+    // 0) 통장 사이 이체: 같은 날 같은 금액이 한 통장에서 나가 다른 통장으로 들어온 것
+    var trIds = {};
+    C.findTransfers(s.bookTx).forEach(function (p) {
+      [p.out, p.in].forEach(function (t) {
+        if (t.semok && t.semok.charAt(0) !== '0') return;
+        trIds[t.id] = 1;
+        t.guess = { semok: t.kind === 'in' ? C.SEMOK_TR_IN : C.SEMOK_TR_OUT, conf: 1, sure: true, by: 'transfer', at: today }; n++;
+      });
+    });
     // 이미 세목이 정해진 입금이 쓴 수납대장 줄은 빼고 맞춘다
     s.bookTx.forEach(function (t) {
       if (t.semok && t.semok.charAt(0) !== '0') return;
+      if (trIds[t.id]) return;
+      if (t.guess && t.guess.by === 'transfer') delete t.guess; // 짝이 없어진 옛 이체 추천
       // 1) 케어포 수납대장에 같은 금액·이름이 있으면 본인부담금 + 식재료비로 나눔
       var f = t.kind === 'in' ? C.findPay(t, pays, used) : null;
       if (f) {
@@ -929,7 +940,7 @@
   function guessText(g) {
     if (!g) return '';
     if (g.split) return g.split.map(function (x) { return U.semokName(x.semok) + ' ' + won(x.amount); }).join(' + ') + ' (케어포)';
-    return U.semokName(g.semok) + (g.by === 'carefor' ? ' (케어포)' : '');
+    return U.semokName(g.semok) + (g.by === 'carefor' ? ' (케어포)' : g.by === 'transfer' ? ' (통장 사이 이체)' : '');
   }
   function sameSplit(g, actual) {
     var want = (g.split || [{ semok: g.semok }]).map(function (x) { return x.semok + (g.split ? ':' + x.amount : ''); }).sort().join('|');
