@@ -199,3 +199,41 @@ test('케어포 수납대장: 금액·이름이 맞는 입금을 본인부담금
   ];
   assert.deepEqual(C.backtestPaySplit(hist, pays), { n: 1, found: 1, same: 1 });
 });
+
+test('희망이음 결의서: 날짜 × 통장 × 수입/지출로 묶고 지출이 먼저', () => {
+  const tx = [
+    { date: '2026-10-30', kind: 'out', bankbookId: 'a', amount: 25600, semok: '503010101' },
+    { date: '2026-10-30', kind: 'out', bankbookId: 'a', amount: 1125000, semok: '501030701' },
+    { date: '2026-10-30', kind: 'in', bankbookId: 'a', amount: 318000, semok: '401010301' },
+    { date: '2026-10-30', kind: 'out', bankbookId: 'b', amount: 350200, semok: '501010101' },
+    { date: '2026-10-31', kind: 'out', bankbookId: 'a', amount: 1, semok: '501030201' },
+    { date: '2026-01-01', kind: 'in', bankbookId: 'a', amount: 9, semok: '409010101' } // 이월금은 결의서 아님
+  ];
+  const v = C.hopeVouchers(tx, '2026-01-01', '2026-10-30');
+  assert.deepEqual(v.map(x => [x.date, x.bankbookId, x.kind, x.lines.length, x.total]), [
+    ['2026-10-30', 'a', 'out', 2, 1150600], ['2026-10-30', 'a', 'in', 1, 318000], ['2026-10-30', 'b', 'out', 1, 350200]
+  ]);
+});
+
+test('희망이음 지출과 장부 맞추기 → 세목·상대계정 배우기', () => {
+  const tx = [];
+  ['2026-08', '2026-09', '2026-10'].forEach((m, i) => {
+    tx.push({ date: m + '-05', kind: 'out', desc: '이마트 식재료비', amount: 100000 + i, semok: '503010101' });
+    tx.push({ date: m + '-06', kind: 'out', desc: '직원 식대', amount: 200000 + i, semok: '503010101' });
+  });
+  const rows = tx.map(t => ({ date: t.date, amount: t.amount, desc: t.desc, semok: /직원/.test(t.desc) ? '생계비(직원)' : '생계비(이용자)', contra: '식재료비수입' }));
+  const m = C.matchHope(tx, rows);
+  assert.deepEqual(m, { n: 6, matched: 6 });
+  assert.equal(tx[1].hope.semok, '생계비(직원)');
+  const model = C.trainHope(tx);
+  const g = C.guessHope(model, { kind: 'out', desc: '직원 식대', amount: 200009, semok: '503010101' });
+  assert.equal(g.semok, '생계비(직원)');
+  assert.equal(g.contra, '식재료비수입');
+  // 배운 게 없으면 앱 세목 이름 + 기본 상대계정
+  const b = C.guessHope({}, { kind: 'out', semok: '501030501', desc: '주유' });
+  assert.deepEqual([b.semok, b.contra, b.sure], ['차량비', C.HOPE_CONTRA_BASE, false]);
+  assert.equal(C.guessHope({}, { kind: 'in', semok: '401010201' }).contra, '');
+  const r = C.backtestHope(tx, '');
+  assert.equal(r.n, 6); // 8월은 배운 게 없어 기본값으로 맞혀 봄
+  assert.equal(r.both, 5); // 8월 이용자 식재료비는 기본값(생계비(이용자))으로도 맞음
+});

@@ -126,3 +126,7 @@ dialog::backdrop{background:rgba(0,0,0,.4)}
 @media print{.no-print,.topbar,.navbar,.foot,.side,.srch,.bar{display:none!important}body{background:#fff}main{padding:0}.panel,.sec{border:0}}
 @media (max-width:900px){.with-side,.sal-wrap,.rp-wrap{flex-direction:column}.side,.sal-list,.sal-right,.rp-left{width:100%}.two-col{grid-template-columns:1fr}.dlg{min-width:0}}
 .guess{font-size:11px;color:#0a7d6e;margin-top:2px}.guess.weak{color:#b06a00}
+
+/* 희망이음 입력표 */
+.tag-bad{background:#f2dede;color:#a94442}.grid td.bad{color:#a94442;font-weight:bold}.grid td.weak,.hint .weak{color:#b06a00;background:#fff6e5}.hint .bad{color:#a94442;font-weight:bold}.hope-v.done{opacity:.55}.hope-v .panel-h label{cursor:pointer}
+@media print{.hope-v{break-inside:avoid}}

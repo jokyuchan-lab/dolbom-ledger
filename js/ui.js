@@ -12,7 +12,7 @@
     { title: '급여 관리(월급)', items: [['salary/monthly', '급여 관리'], ['salary/smpayroll', '급여 대장'], ['salary/ratio', '인건비 비율']] },
     { title: '수급자 관리', href: 'recipient/list' },
     { title: '일정 관리', items: [['schedule/list', '일정관리'], ['schedule/payFee', '본인부담금 수납'], ['schedule/editFee', '본인부담금 수정'], ['schedule/emplist', '요양사 근무현황']] },
-    { title: '회계', items: [['acnt/transInfo', '전체 내역'], ['acnt/book', '장부 내역'], ['acnt/bankbook', '계좌 관리'], ['acnt/simIn', '유사세목(세입) 설정'], ['acnt/simOut', '유사세목(세출) 설정'], ['acnt/guess', '세목 추천·비교'], ['acnt/close', '마감 관리'], ['acnt/output', '장부 출력'], ['acnt/trialTotals', '합계시산표'], ['acnt/trialYear', '연별시산표'], ['acnt/budget', '예산관리']] },
+    { title: '회계', items: [['acnt/transInfo', '전체 내역'], ['acnt/book', '장부 내역'], ['acnt/bankbook', '계좌 관리'], ['acnt/simIn', '유사세목(세입) 설정'], ['acnt/simOut', '유사세목(세출) 설정'], ['acnt/guess', '세목 추천·비교'], ['acnt/hope', '희망이음 입력표'], ['acnt/close', '마감 관리'], ['acnt/output', '장부 출력'], ['acnt/trialTotals', '합계시산표'], ['acnt/trialYear', '연별시산표'], ['acnt/budget', '예산관리']] },
     { title: '커뮤니티', items: [['community/labor', '근로계약서'], ['community/memo', '메모장']] }
   ];
 
