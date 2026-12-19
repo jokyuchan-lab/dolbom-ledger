@@ -319,12 +319,14 @@
   }
   // 같은 적요(d) > 적요+금액대(x) > 낱말(w) > 글자쌍(b). 2025-07~2026-10을 한 달씩 맞혀 보며 고른 무게.
   var FEATURE_WEIGHT = { d: 3, x: 2, w: 1.5, b: 0.4, m: 1, k: 1, r: 2 };
-  function trainGuesser(txs) {
+  // label: 배울 정답 (기본은 세목). 희망이음 세목·상대계정을 배울 때 다른 정답을 넘긴다.
+  function trainGuesser(txs, label) {
     var m = { in: { n: 0, cls: {}, g: {} }, out: { n: 0, cls: {}, g: {} } };
     (txs || []).forEach(function (t) {
       if (!t || !t.semok || t.semok.charAt(0) === '0' || isCarry(t)) return;
+      var y = label ? label(t) : t.semok; if (!y) return;
       var M = m[t.kind === 'in' ? 'in' : 'out'];
-      var c = M.cls[t.semok] || (M.cls[t.semok] = { n: 0, f: {} });
+      var c = M.cls[y] || (M.cls[y] = { n: 0, f: {} });
       c.n++; M.n++;
       guessFeatures(t).forEach(function (x) { c.f[x] = (c.f[x] || 0) + 1; M.g[x] = (M.g[x] || 0) + 1; });
     });
@@ -378,6 +380,93 @@
     return r;
   }
 
+
+  /* ---------- 희망이음 결의서 입력표 ----------
+   * 희망이음(사회서비스정보시스템)에는 하루 거래를 [날짜 × 통장(사업) × 수입/지출]마다 결의서 한 장으로 묶어 넣는다.
+   * 2026년 희망이음 결의서와 앱 장부를 맞춰 보니 이 묶음이 그대로 같았다(예: 10/30 지출 11줄 6,253,500원).
+   * 지출 줄에는 희망이음 세목(생계비(이용자)처럼 앱보다 잘게 나뉨)과 상대계정(어느 수입으로 쓴 돈인지)이 더 붙는다. */
+  var HOPE_CONTRA_BASE = '장기요양급여수입(인건비비율 반영)';
+  // 희망이음 2026 지출 1,608줄에서 세목마다 가장 많이 쓰인 상대계정
+  var HOPE_CONTRA = { '503010101': '식재료비수입', '503010201': '본인부담금수입', '503030101': '본인부담금수입', '503010401': '기타비급여수입', '501020301': '본인부담금수입' };
+  function hopeKey(t) { return t.date + '|' + (t.bankbookId || '') + '|' + (t.kind === 'in' ? 'in' : 'out'); }
+  function hopeVouchers(txs, from, to) {
+    var map = {}, list = [];
+    sortTx((txs || []).filter(function (t) {
+      return t && t.date >= (from || '') && t.date <= (to || '9999') && num(t.amount) && !isCarry(t);
+    })).forEach(function (t) {
+      var k = hopeKey(t), v = map[k];
+      if (!v) { v = map[k] = { key: k, date: t.date, bankbookId: t.bankbookId || '', kind: t.kind === 'in' ? 'in' : 'out', lines: [], total: 0 }; list.push(v); }
+      v.lines.push(t); v.total += num(t.amount);
+    });
+    // 날짜 → 통장 → 지출 먼저 (희망이음 결의번호 순서와 같게)
+    return list.sort(function (a, b) {
+      return a.date < b.date ? -1 : a.date > b.date ? 1 : a.bankbookId < b.bankbookId ? -1 : a.bankbookId > b.bankbookId ? 1 : (a.kind === 'out' ? -1 : 1);
+    });
+  }
+  function hopeLabel(t) { return t.kind === 'out' && t.hope && t.hope.semok ? t.hope.semok + '|' + (t.hope.contra || '') : ''; }
+  // 앱 세목마다 따로 배운다 (앱 세목은 이미 정해진 것이라 그 안에서만 고른다)
+  function trainHope(txs) {
+    var by = {}, model = {};
+    (txs || []).forEach(function (t) { if (hopeLabel(t)) (by[t.semok] = by[t.semok] || []).push(t); });
+    Object.keys(by).forEach(function (code) { model[code] = trainGuesser(by[code], hopeLabel); });
+    return model;
+  }
+  /** 한 줄의 희망이음 값 → { semok(희망이음 세목 이름), contra(상대계정), by: 'ssis'|'learn'|'base', sure } */
+  function guessHope(model, t) {
+    var info = semokInfo(t.semok), name = info ? info.name : '';
+    if (!info) return { semok: '', contra: '', by: 'none', sure: false };
+    if (t.kind === 'in') return { semok: name, contra: '', by: 'base', sure: true };
+    if (t.hope && t.hope.semok) return { semok: t.hope.semok, contra: t.hope.contra || '', by: 'ssis', sure: true };
+    var g = model && model[t.semok] ? guessSemok(model[t.semok], t) : null;
+    if (g) { var p = g.semok.split('|'); return { semok: p[0], contra: p[1], by: 'learn', sure: g.conf >= 0.9 }; }
+    return { semok: name, contra: HOPE_CONTRA[t.semok] || HOPE_CONTRA_BASE, by: 'base', sure: false };
+  }
+  function hopeStem(s) { return String(s || '').replace(/\(.*$/, '').replace(/\s+/g, ''); }
+  /**
+   * 희망이음 [세출계정대 세입내역] 줄 { date, semok, contra, amount, desc } 을 앱 지출과 맞춘다(같은 날, 같은 금액).
+   * 맞은 거래에 t.hope = { semok, contra, src:'ssis' } 를 붙인다. → { n, matched }
+   */
+  function matchHope(txs, rows) {
+    var byKey = {}, used = {}, matched = 0;
+    (txs || []).forEach(function (t, i) {
+      if (t && t.kind === 'out') { var k = t.date + '|' + num(t.amount); (byKey[k] = byKey[k] || []).push(i); }
+    });
+    (rows || []).forEach(function (r) {
+      var c = (byKey[r.date + '|' + num(r.amount)] || []).filter(function (i) { return !used[i]; });
+      if (!c.length) return;
+      var stem = hopeStem(r.semok), desc = String(r.desc || '').replace(/\s+/g, '');
+      c.sort(function (a, b) {
+        var sa = sc(txs[a]), sb = sc(txs[b]); return sb - sa;
+      });
+      function sc(t) {
+        var i = semokInfo(t.semok) || {}, s = 0;
+        if (stem && (hopeStem(i.name) === stem || hopeStem(i.mokName) === stem)) s += 2;
+        if (desc && String(t.desc || '').replace(/\s+/g, '') === desc) s += 1;
+        return s;
+      }
+      var t = txs[c[0]]; used[c[0]] = 1; matched++;
+      t.hope = { semok: String(r.semok || ''), contra: String(r.contra || ''), src: 'ssis' };
+    });
+    return { n: (rows || []).length, matched: matched };
+  }
+
+  /** 한 달씩 시험: 그 달 이전에 희망이음과 맞춘 지출로만 배워서 그 달 희망이음 세목·상대계정을 맞혀 본다 → { n, semok, contra, both, sure, sureOk } */
+  function backtestHope(txs, fromMonth) {
+    var lab = (txs || []).filter(function (t) { return hopeLabel(t) && t.semok && t.semok.charAt(0) !== '0'; });
+    var months = lab.map(function (t) { return t.date.slice(0, 7); }).filter(function (m, i, a) { return m >= (fromMonth || '') && a.indexOf(m) === i; }).sort();
+    var r = { n: 0, semok: 0, contra: 0, both: 0, sure: 0, sureOk: 0 };
+    months.forEach(function (mo) {
+      var model = trainHope(lab.filter(function (t) { return t.date < mo; }));
+      lab.forEach(function (t) {
+        if (t.date.slice(0, 7) !== mo) return;
+        var g = guessHope(model, { kind: 'out', semok: t.semok, desc: t.desc, amount: t.amount, bankbookId: t.bankbookId, srv: t.srv, recipientId: t.recipientId });
+        var a = g.semok === t.hope.semok, b = g.contra === t.hope.contra;
+        r.n++; if (a) r.semok++; if (b) r.contra++; if (a && b) r.both++;
+        if (g.sure) { r.sure++; if (a && b) r.sureOk++; }
+      });
+    });
+    return r;
+  }
 
   /* ---------- 케어포 수납대장으로 입금 나누기 ----------
    * 수납대장 한 줄 = { date, name, total, copay(급여 본인부담금), meal(비급여 식사·간식) }
@@ -509,7 +598,7 @@
     semokInfo: semokInfo, semoks: semoks,
     calcSalary: calcSalary, calcSeverance: calcSeverance, calcCopay: calcCopay,
     cashbook: cashbook, sumBySemok: sumBySemok, monthlyBySemok: monthlyBySemok, settlement: settlement,
-    classify: classify, trainGuesser: trainGuesser, guessSemok: guessSemok, backtestGuesser: backtestGuesser, findPay: findPay, paySplit: paySplit, backtestPaySplit: backtestPaySplit, isCarry: isCarry, cashDelta: cashDelta, semokFromText: semokFromText, copayTypeFromText: copayTypeFromText, toCSV: toCSV, tableToObjects: tableToObjects, pick: pick, normDate: normDate, normTime: normTime,
+    classify: classify, trainGuesser: trainGuesser, guessSemok: guessSemok, hopeKey: hopeKey, hopeVouchers: hopeVouchers, trainHope: trainHope, guessHope: guessHope, matchHope: matchHope, backtestHope: backtestHope, HOPE_CONTRA_BASE: HOPE_CONTRA_BASE, backtestGuesser: backtestGuesser, findPay: findPay, paySplit: paySplit, backtestPaySplit: backtestPaySplit, isCarry: isCarry, cashDelta: cashDelta, semokFromText: semokFromText, copayTypeFromText: copayTypeFromText, toCSV: toCSV, tableToObjects: tableToObjects, pick: pick, normDate: normDate, normTime: normTime,
     ageFromRrn: ageFromRrn, maskRrn: maskRrn,
     floor10: floor10, num: num, won: won, pad: pad, sortTx: sortTx
   };
