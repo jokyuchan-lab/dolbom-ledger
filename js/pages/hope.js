@@ -24,12 +24,21 @@
     var model = C.trainHope(s.bookTx);
     var vs = C.hopeVouchers(s.bookTx, from, to).filter(function (v) { return !F.bb || v.bankbookId === F.bb; });
     vs.forEach(function (v) {
-      v.rows = v.lines.map(function (t) {
-        var g = C.guessHope(model, t);
-        return { t: t, g: g, open: !t.semok || t.semok.charAt(0) === '0' };
+      v.rows = [];
+      v.lines.forEach(function (t) {
+        var open = !t.semok || t.semok.charAt(0) === '0', gs = t.guess;
+        if (!open) { v.rows.push({ t: t, amount: t.amount, g: C.guessHope(model, t) }); return; }
+        // 세목 미정: 앱이 붙인 추천 세목이 있으면 그것으로 (주황색 = 확인 필요)
+        if (gs && gs.split) {
+          gs.split.forEach(function (x) { v.rows.push({ t: t, amount: x.amount, g: { semok: U.semokName(x.semok), contra: '', sure: false }, rec: true }); });
+        } else if (gs && gs.semok) {
+          var g = C.guessHope(model, Object.assign({}, t, { semok: gs.semok, hope: null })); g.sure = false;
+          v.rows.push({ t: t, amount: t.amount, g: g, rec: true });
+        } else v.rows.push({ t: t, amount: t.amount, g: { semok: '', contra: '', sure: false }, open: true });
       });
       v.open = v.rows.filter(function (r) { return r.open; }).length;
       v.weak = v.rows.filter(function (r) { return !r.open && !r.g.sure; }).length;
+      v.rec = v.rows.filter(function (r) { return r.rec; }).length;
       v.ssis = v.kind === 'out' && v.rows.every(function (r) { return r.g.by === 'ssis'; });
       v.done = !!(s.hopeDone || {})[v.key];
     });
@@ -42,13 +51,14 @@
       '<label class="no-print" style="float:right;font-weight:normal"><input type="checkbox" data-hope-done="' + esc(v.key) + '"' + (v.done ? ' checked' : '') + '> 희망이음에 입력함</label>' +
       '<b>' + no + '. ' + v.date + '</b> · 사업 ' + esc(biz(bb)) + ' · ' + kind + ' · ' + v.lines.length + '건 · <b>' + won(v.total) + '원</b>' +
       (v.ssis ? ' <span class="tag-ok">희망이음에 있음</span>' : '') +
-      (v.open ? ' <span class="tag tag-bad">세목 미정 ' + v.open + '</span>' : '') + '</div>' +
+      (v.open ? ' <span class="tag tag-bad">세목 미정 ' + v.open + '</span>' : '') +
+      (v.rec ? ' <span class="tag">실버원 세목 전 추천 ' + v.rec + '</span>' : '') + '</div>' +
       '<table class="grid"><thead><tr><th>번호</th><th>예산계정(세)</th><th>결제수단</th><th>계좌</th><th>적요</th><th>금액</th>' + (v.kind === 'out' ? '<th>상대계정</th>' : '') + '<th>자금원천</th></tr></thead><tbody>';
     v.rows.forEach(function (r, i) {
       var t = r.t, cls = r.open ? ' class="bad"' : (!r.g.sure ? ' class="weak"' : '');
       h += '<tr><td class="c">' + (i + 1) + '</td>' +
-        '<td' + cls + '>' + (r.open ? '세목 미정' + (t.guess ? ' <small>(추천: ' + esc(U.semokName(t.guess.semok)) + ')</small>' : '') : esc(r.g.semok)) + '</td>' +
-        '<td class="c">예금</td><td>' + esc(bb.alias) + '</td><td>' + esc(t.desc) + '</td><td class="r">' + won(t.amount) + '</td>' +
+        '<td' + cls + '>' + (r.open ? '세목 미정' : esc(r.g.semok) + (r.rec ? ' <small>(추천)</small>' : '')) + '</td>' +
+        '<td class="c">예금</td><td>' + esc(bb.alias) + '</td><td>' + esc(t.desc) + '</td><td class="r">' + won(r.amount) + '</td>' +
         (v.kind === 'out' ? '<td' + (r.open ? '' : cls) + '>' + (r.open ? '' : esc(r.g.contra)) + '</td>' : '') +
         '<td class="c">' + esc(t.fund || '수익사업') + '</td></tr>';
     });
@@ -67,7 +77,7 @@
         '<li>희망이음 › 회계관리 › 회계처리 › <b>결의서관리</b>에서 [신규]를 누르고, 아래 결의서 한 장씩 그대로 옮겨 적습니다.</li>' +
         '<li>결의일자·사업·결의유형은 제목 줄에, 결의내역 칸은 표에 희망이음 화면과 같은 순서로 있습니다.</li>' +
         '<li>다 넣은 결의서는 오른쪽 [희망이음에 입력함]을 체크해 두면 다음에 헷갈리지 않습니다.</li></ol>' +
-        '<p class="hint"><span class="weak">주황색</span> 칸은 앱이 지난 희망이음 자료로 짐작한 값이라 한 번 확인하세요. <span class="bad">세목 미정</span> 줄은 장부에서 세목을 먼저 정해야 합니다.</p></div>' +
+        '<p class="hint"><span class="weak">주황색</span> 칸은 앱이 짐작한 값이라 한 번 확인하세요. 장부 세목이 아직 없는 거래는 [세목 추천·비교]의 추천 세목으로 채우고 <small>(추천)</small>을 붙였습니다. 케어포 수납대장으로 나눈 입금은 본인부담금·식재료비 두 줄로 나옵니다. <span class="bad">세목 미정</span> 줄은 추천도 없어 장부에서 세목을 정해야 합니다.</p></div>' +
         '<div class="bar no-print">월 <input type="month" id="hpMonth" value="' + esc(F.month) + '"> 계좌 <select id="hpBb">' + U.bankbookOpts(F.bb, '전체 계좌') + '</select> ' +
         '<select id="hpShow">' + U.opts([['all', '모든 결의서'], ['todo', '아직 입력 안 한 것'], ['check', '확인할 칸이 있는 것']], F.show) + '</select> ' +
         '<button class="btn btn-primary" data-act="hp-print">인쇄</button> <button class="btn btn-default" data-act="hp-csv">엑셀(CSV)</button> <button class="btn btn-default" data-act="hp-test">정확도 시험</button></div>' +
@@ -112,7 +122,7 @@
     build().forEach(function (v, i) {
       var bb = bbOf(v.bankbookId);
       v.rows.forEach(function (r, j) {
-        rows.push([i + 1, v.date, biz(bb), v.kind === 'in' ? '수입결의서' : '지출결의서', j + 1, r.open ? '세목 미정' : r.g.semok, '예금', bb.alias, r.t.desc, r.t.amount, v.kind === 'out' && !r.open ? r.g.contra : '', r.t.fund || '수익사업', r.open ? '세목 먼저 정하기' : (r.g.sure ? '' : '확인')]);
+        rows.push([i + 1, v.date, biz(bb), v.kind === 'in' ? '수입결의서' : '지출결의서', j + 1, r.open ? '세목 미정' : r.g.semok, '예금', bb.alias, r.t.desc, r.amount, v.kind === 'out' && !r.open ? r.g.contra : '', r.t.fund || '수익사업', r.open ? '세목 먼저 정하기' : r.rec ? '추천 세목(확인)' : (r.g.sure ? '' : '확인')]);
       });
     });
     U.csv('희망이음입력표_' + F.month + '.csv', rows);
