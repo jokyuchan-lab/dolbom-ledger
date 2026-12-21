@@ -127,7 +127,7 @@
     title: '백업·복원',
     render: function () {
       var lb = st().lastBackup;
-      return U.title('백업·복원') + '<div class="panel"><div class="panel-h">백업</div><p>모든 자료는 <b>이 컴퓨터의 이 브라우저</b>에만 저장됩니다. 컴퓨터가 고장 나거나 브라우저 기록을 지우면 사라지니, <b>매주 한 번 백업 파일을 내려받아</b> USB나 클라우드(구글드라이브 등)에 보관하세요.</p>' +
+      return U.title('백업·복원') + (window.AutoBackup ? window.AutoBackup.panel() : '') + '<div class="panel"><div class="panel-h">백업 파일 직접 받기</div><p>모든 자료는 <b>이 컴퓨터의 이 브라우저</b>에 저장됩니다. 위의 자동 백업을 쓰지 않는다면, 컴퓨터가 고장 나거나 브라우저 기록을 지울 때를 대비해 <b>매주 한 번 백업 파일을 내려받아</b> 보관하세요.</p>' +
         '<p>마지막 백업: <b>' + esc(lb || '없음') + '</b></p><button class="btn btn-primary" data-act="backup">백업 파일 내려받기 (영수증 사진 포함)</button></div>' +
         '<div class="panel"><div class="panel-h">복원</div><p>다른 컴퓨터로 옮기거나 예전 상태로 되돌릴 때, 백업 파일을 고르면 지금 자료가 그 파일 내용으로 <b>바뀝니다</b>.</p><label class="btn btn-warning">백업 파일로 복원<input type="file" id="restore" accept=".json" hidden></label></div>' +
         '<div class="panel"><div class="panel-h">예시 자료 / 초기화</div><button class="btn btn-default" data-act="sample">예시 자료 넣어보기</button> <button class="btn btn-danger" data-act="reset">모든 자료 지우기</button></div>';

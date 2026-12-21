@@ -15,6 +15,7 @@
     <a href="#company/backup" class="tb-backup">백업하기</a>
   </div>
 </div>
+<div id="syncBar" class="syncbar no-print" hidden></div>
 <header class="navbar no-print">
   <div class="wrap">
     <a href="#home" class="brand"><span class="logo" aria-hidden="true">우리</span><span class="brand-t"><b id="brandName"></b><small id="brandSub"></small></span></a>
@@ -22,7 +23,7 @@
   </div>
 </header>
 <main id="main" class="wrap"></main>
-<footer class="foot no-print"><div class="wrap">자료는 이 컴퓨터의 브라우저에만 저장됩니다. 매주 [업체 정보 &gt; 백업·복원]에서 백업 파일을 받아 두세요.</div></footer>
+<footer class="foot no-print"><div class="wrap">자료는 이 컴퓨터의 브라우저에 저장됩니다. [업체 정보 &gt; 백업·복원]에서 구글 드라이브 자동 백업을 켜 두면 다른 컴퓨터에서도 이어서 쓸 수 있어요.</div></footer>
 <div id="toast" role="status"></div>
 <dialog id="dlg"></dialog>
 
@@ -37,6 +38,7 @@
 <script src="js/pages/company.js"></script>
 <script src="js/pages/migrate.js"></script>
 <script src="js/pages/hope.js"></script>
+<script src="js/autobackup.js"></script>
 <script>
 (function () {
   'use strict';
